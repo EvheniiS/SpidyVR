@@ -4,16 +4,20 @@ What this fork adds on top of IlyaMez/SpidyVR, kept in one place so it can be
 offered upstream. `docs/CHANGELOG.md` stays exactly upstream's; this file is
 the fork's changelog. **Newest work first; add each new fork change here.**
 
-- **Base:** upstream `main` at `b5be0e3` (Release Spidy 0.3.4). The fork's
-  `main` mirrors upstream; `dev` is rebased on top of it. Synced: 0.2.12
+- **Base:** upstream `main` at `b7ef557` (Release Spidy 0.3.7), **merged**
+  into `dev` on Oct 15 (not rebased: one merge commit; `dev` before it is
+  `backup/dev-before-0.3.7`). The fork's `main` mirrors upstream. Earlier
+  syncs were rebases: 0.2.12
   (`b1597ad`, Oct 11), 0.2.13 (`4dc4908`, Oct 11), 0.3.1 (`33af06c`, Oct 12),
   0.3.2 (`c6b3ab0`, Oct 13), 0.3.4 (`b5be0e3`, Oct 13; adds 0.3.3's Steam Frame
   controller layout and RT reflections off in VR; one conflict, the XR config
   version in `run_game_vr.py`, resolved by keeping the fork's version).
 - **See the code:** `git diff upstream/main dev`, or on GitHub
   <https://github.com/IlyaMez/SpidyVR/compare/main...EvheniiS:SpidyVR:dev>.
-- Everything is opt-in or off by default except the dive (right stick click,
-  a new input), webs leaving from the wrist, and Aim = Hand (see below).
+- Everything is opt-in or off by default except the dive (right stick click
+  in the air, a new input). Webs from the wrist and aim along the hand are
+  upstream's own since 0.3.7; the fork's versions (and its Aim: Controller
+  option) were dropped in the merge.
 
 ## Offering it upstream (CONTRIBUTING.md, since 0.3.1)
 
@@ -42,8 +46,8 @@ Suggested pull requests, smallest and most welcome first:
 | 1 | Never save a crashed start's all-zero VR settings | `fe566dc` | yes: a stability fix |
 | 2 | Name the window that pauses the game (foreground log) | `2248215` | yes: diagnostic for a freeze |
 | 3 | Dive on the right stick click in the air | `50f98ac` | ask first; new input, on by default |
-| 4 | Webs leave from the wrist shooter | `7acc038` | ask first; changes the default look |
-| 5 | Aim webs along the hand (Aim: Hand / Controller) | `7af81fb` `4718401` | ask first; as a PR, with **Controller** as the default |
+| 4 | ~~Webs leave from the wrist shooter~~ | `7acc038` | done upstream: 0.3.7 has its own web shooter |
+| 5 | ~~Aim webs along the hand~~ | `7af81fb` `4718401` | done upstream: 0.3.7 aims along the hand |
 | 6 | Swing model 2.0 (setting, Classic default) | `91afe65` `28740bc` `6070651` `c345f36` `933748e` `645b85d` `830aa3f` | ask first; large: split (elastic web, pump, jump off, boost + momentum; ledger and bench as tooling) |
 
 Each PR branch is cut from `upstream/main` and cherry-picks only its commits;
@@ -54,8 +58,9 @@ the protocol versions are renumbered against upstream at that time.
 | Change | Commit | Default | Tried in the headset |
 |---|---|---|---|
 | Dive, as the game has it | `50f98ac` | on (R-stick click in the air) | yes, Oct 10: works |
-| Webs leave from the palm-side wrist shooter | `7acc038` | on | built; looks unchecked |
-| Aim webs along the hand's line (Aim: Hand / Controller) | `7af81fb` `4718401` | Hand | yes: his everyday aim since Oct 11, works |
+| ~~Webs leave from the palm-side wrist shooter~~ | `7acc038` | dropped in the 0.3.7 merge: upstream's own | — |
+| ~~Aim webs along the hand's line (Aim: Hand / Controller)~~ | `7af81fb` `4718401` | dropped in the 0.3.7 merge: upstream's own, no Controller option | — |
+| Swing model 2.0 on 0.3.7's taut webs, near misses and one web in both hands | merge | Classic (2.0 opt-in) | no |
 | Swing model 2.0 + swing ledger | `91afe65` | Classic (2.0 opt-in) | yes, Oct 11: "felt pretty good" |
 | Swing model 2.0, round 2: speed boost, momentum meter | `28740bc` | Classic (2.0 opt-in) | no |
 | Swing model 2.0, closer to the game's code (boost, gravity, catch, jump off) | `6070651` `c345f36` `933748e` `645b85d` | Classic (2.0 opt-in) | yes, Oct 13 02:51: feels better |
@@ -86,20 +91,15 @@ the game's config assets (`docs/REFERENCE.md`, "The game's dive";
 `include/spidy/dive_toggle.hpp`; swing command version 4 (`dive` in the spare
 word).
 
-**Webs from the wrist** (`7acc038`). The shot, aim rays and markers, web grab,
-web balls and the drawn rope start at `webShooterPoint` (grip pose, 7.5 cm
-toward the forearm, 2 cm to the palm side). Punches keep the knuckle point
-via `HandInput::fist` (swing command version 5). Adds
-`docs/GAME-SWING-RESEARCH.md`, the game's swing parameters.
-
-**Aim along the hand** (`7af81fb`; the launcher passing Aim: Controller on `4718401`). A straight, natural
-hand aims a web the way the thwip does: from the wrist straight through the
-fist (the grip pose's -y, `handLine`). The controller's pointer leaves its
-top by the thumb, which never matched the hand; aiming straight out of the
-palm (90°) or turning the pointer toward the palm by 15-45° were tried in the
-headset and dropped. Launcher **Aim: Hand** (default) / **Controller** (the
-old pointer). `tools/analyze_aim.py` compares gaze with web direction at each
-attach.
+**Webs from the wrist, aim along the hand** (`7acc038`, `7af81fb`, `4718401`;
+dropped Oct 15). Upstream 0.3.7 built the same thing: `webShooter(grip, hand)`
+in `tracking.hpp` (palm side of the wrist, 8 cm behind the grip, aimed along
+the hand, the grip's -y) for webs, web balls, grabs, gadgets and pointing,
+and the fist 13 cm along the hand from it. The merge took upstream's and
+removed the fork's `webShooterPoint`, `handLine`, `HandInput::fist`,
+`fistPoint`, the swing command's `fists[2]`, the launcher's Aim option
+(`controller_aim`, `--controller-aim`, XR config `controllerAim`) and
+`tools/analyze_aim.py`.
 
 **Swing model 2.0** (`91afe65`, `28740bc`). Launcher **Swing model: Classic**
 (default, the 0.2.11 swing unchanged) / **2.0**, for A/B. 2.0 ports parts of
@@ -217,6 +217,35 @@ settings reported zeros; the launcher clamped them to every minimum (swing
 speed 10, weight 40, snap turn and haptics off) and saved them. The launcher
 now refuses such a line.
 
+**Swing model 2.0 on 0.3.7's swing** (the merge, Oct 15; unplayed). 0.3.7's
+swing is the base for both models (Classic = upstream's exactly):
+`physicsConfig` turns on **taut webs** (`SwingConfig::taut`: in the air a
+web takes in slack as the body comes nearer its end) and **near misses**
+(`groundClearance` 1.4 m), and **one web in both hands** (`strandReach`,
+`Join`) shares a web between hands. How 2.0 sits on them:
+- Taut take-in governs the rope's length; 2.0's elastic stretch is on top of
+  it, only when the body moves outward past that length. Rope the take-in
+  takes in comes out of a running stretch first, so the spring does not
+  shorten it a second time (step: winch, take-in, `stretchRopes`, the
+  constraints).
+- Taut webs leave little slack, so a level web shot ahead no longer snaps in
+  either model (bench, `taut`: Classic level 20 m/s exits 20.2, was 15.7);
+  2.0's catch now acts mainly on falls (30 m/s fall: Classic 24.8 out, 2.0
+  29.9, 2 m stretch).
+- One web in both hands: only the bearing hand's rope stretches, and which
+  hand bears compares lengths without the stretch (`Swing::bears`), so a
+  catch does not hand the web to the lower hand mid-stretch. A hand taking
+  hold of a stretched web does not count the stretch as slack.
+- Near misses (`skimGround`) act on the velocity before the move, as in
+  Classic. Dive: the right stick click dives only in the air off walls
+  (`!swingState.wall`); on the swing's wall it stays upstream's LB + RB.
+- **Watch:** bench `taut`, 20 s of jumping off every swing climbs to 181 m
+  (74 m without taut): a web shot while rising is let go at once and the
+  jump's floor (`jumpOffFloor`, given even within `jumpOffSwing`) lifts it
+  again. A scripted pattern, but grip + A spam in the air may climb.
+- `spidy_swing_bench [g] [limit] [game] [taut]`: `taut` runs both models
+  with taut webs and near misses, as the game has them.
+
 **Foreground log** (`2248215`). The game pauses itself when another window is
 in front (camera, player and pad reads all stop; VR falls to the flat
 screen). The log now names the window (`Focus: <exe> '<title>'`) and the
@@ -224,23 +253,22 @@ report counts `focus_changes`.
 
 ## Protocol and settings changes (matter when merging)
 
-- **XR config version 26, 672 bytes.** Upstream 0.2.13 is version 23,
-  664 bytes (`upscale`, `monitorRate`, then `screenDepth`, `spare`). The fork
-  appends `controllerAim` and `swingModel` after them. Option bits are
-  upstream's unchanged (up to `0x80000`, no physical webs); the fork uses none.
-- **Swing command version 6, 224 bytes.** Upstream 0.3.2 is version 4,
-  200 bytes (`leap`, `look`). Fork version 5 = upstream's layout with `dive`
-  in its `reserved` word; version 6 appends `fists[2]`. Versions 2-5 still
-  work (2-4 with no dive, 2-5 punching at the aim's point).
-- **Swing settings version 6, 44 bytes.** Upstream 0.3.2 is version 5,
-  36 bytes (`physical`). The fork appends `model`, `reserved`.
+- **XR config version 27, 672 bytes.** Upstream 0.3.7 is version 23,
+  664 bytes (ending `screenDepth`, `spare`). The fork appends `swingModel`
+  and a spare word (`forkSpare`, must be 0). Option bits are upstream's
+  (up to `0x100000`, no prompt help); the fork uses none.
+- **Swing command version 5, 200 bytes.** Upstream 0.3.7 is version 4,
+  200 bytes. Fork version 5 = upstream's layout with `dive` in its
+  `reserved` word (the fork's version 6, `fists[2]`, is gone with the wrist
+  shooter). Versions 2-4 still work, with no dive.
+- **Swing settings version 6, 44 bytes.** Upstream 0.3.7 is version 5,
+  36 bytes (`physical`; walls now up to 4). The fork appends `model`,
+  `reserved`.
 - **Swing data version 6** (392 bytes: ledger, momentum); upstream's is
   unchanged at version 4, 272 bytes. The probes' older versions still work.
-- **launcher.ini:** `controller_aim`, `swing_model`.
-  **run_game_vr.py:** `--controller-aim`, `--swing-model`.
+- **launcher.ini:** `swing_model`. **run_game_vr.py:** `--swing-model`.
 - New files: `apps/swing_bench.cpp`, `include/spidy/dive_toggle.hpp`,
-  `docs/GAME-SWING-RESEARCH.md`, `tools/analyze_aim.py`,
-  `tools/analyze_swings.py`, `tools/game_configs.py`.
+  `docs/GAME-SWING-RESEARCH.md`, `tools/analyze_swings.py`, `tools/game_configs.py`.
 - Rebasing onto 0.2.12 collided twice in the XR config (both sides grew it
   648 → 656 and both used the option bit `0x8000`); resolved by appending the
   fork's fields after upstream's and moving the fork off option bits.
@@ -267,6 +295,14 @@ report counts `focus_changes`.
   hand's own rate. Option bit `0x80000` is now upstream's (no physical
   webs). `spidy_swing_bench` gives the same numbers as before (it runs
   without physical webs); **swing 2.0 with physical webs is unplayed.**
+- Merging 0.3.7 (Oct 15, a merge, not a rebase): 13 files collided. The
+  wrist shooter, hand aim and fist were upstream's too: upstream's kept, the
+  fork's dropped (above). XR config: upstream stayed at 23 / 664, so the
+  fork's tail is now only `swingModel` (version 27). Upstream's
+  `EventKind::Join` keeps its value; 2.0's `Catch`, `JumpOff` follow it.
+  The launcher's `physical_webs` / `--no-physical-webs` are gone upstream
+  (webs always physical). 362 core checks (upstream alone: 337), the
+  launcher's, and all six Python protocol suites pass.
 
 ## Full build notes (moved from the fork's CHANGELOG entries)
 

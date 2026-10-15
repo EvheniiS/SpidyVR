@@ -355,8 +355,10 @@ Opened game_punch::update(float seconds, const Input& in, const Player& player, 
         return opened;
     watch.current(bots);
     fighter = player;
-    // The fist at the knuckles (the aim pose's point); its motion relative to the
-    // player is the grip relative to the head, turned from tracking space.
+    // The fist: the knuckles, fistAhead along the hand from its web shooter
+    // (the swing input's aim, webShooter); its motion relative to the player
+    // is the grip relative to the head, turned from tracking space.
+    constexpr float fistAhead = .13f;
     std::array<PunchHand, 2> hands{};
     const Quat toWorld = trackingTurn(in);
     // A snap or smooth turn, or a flip, since the last sample turned the
@@ -372,8 +374,8 @@ Opened game_punch::update(float seconds, const Input& in, const Player& player, 
     int tracked{};
     for (int i = 0; i < 2; ++i) {
         const auto& h = in.hands[i];
-        hands[i] = {in.focused && h.tracked, fistPoint(h), toWorld.rotate(h.gripRelativeToHead),
-                    ((player.busy >> i) & 1) != 0};
+        hands[i] = {in.focused && h.tracked, h.aim.position + h.aim.orientation.rotate({0, 0, -fistAhead}),
+                    toWorld.rotate(h.gripRelativeToHead), ((player.busy >> i) & 1) != 0};
         if (hands[i].tracked) {
             head += hands[i].fist - hands[i].relative;
             ++tracked;

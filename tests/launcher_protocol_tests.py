@@ -179,6 +179,28 @@ class DesktopViewTests(unittest.TestCase):
         self.assertTrue(display.restore(fresh,self.backup))
         self.assertEqual(fresh.values,USER)
 
+    def test_every_session_puts_the_aspect_ratio_at_auto(self):
+        # October 11: two players' games ended as VR started with a fixed shape chosen in the game's
+        # display settings (ForcedAspectRatio counts the choices from Auto). Auto for the session, back
+        # after it, and the session can say what it changed.
+        graphics={**USER,'ForcedAspectRatio':1,'AspectRatio':0}
+        registry=FakeRegistry(graphics)
+        display.prepare_launch(registry=registry,backup=self.backup,screen=(1920,1080))
+        self.assertEqual((registry.values['ForcedAspectRatio'],registry.values['AspectRatio']),(0,0))
+        self.assertEqual(display.session_changes(self.backup),dict(ForcedAspectRatio=1,EnableWindowsGamingInput=None))
+        self.assertTrue(display.restore(registry,self.backup))
+        self.assertEqual(registry.values,graphics)
+        # At Auto already, or never saved by the game: nothing to say, and nothing made.
+        auto=FakeRegistry({**USER,'ForcedAspectRatio':0})
+        display.prepare_launch(registry=auto,backup=self.backup,screen=(1920,1080))
+        self.assertFalse(display.session_changes(self.backup).get('ForcedAspectRatio'))
+        self.assertTrue(display.restore(auto,self.backup))
+        fresh=FakeRegistry(USER)
+        display.prepare_launch(registry=fresh,backup=self.backup,screen=(1920,1080))
+        self.assertNotIn('ForcedAspectRatio',fresh.values)
+        self.assertTrue(display.restore(fresh,self.backup))
+        self.assertEqual(fresh.values,USER)
+
     def test_every_session_turns_off_vertical_sync(self):
         # The October 10 session started with the game's VSync on at 120 Hz: frames of 36-45 ms, whole
         # numbers of the monitor's 8.3 ms. It comes back afterwards; a value the game never saved stays unsaved.
@@ -301,6 +323,33 @@ class LauncherTests(unittest.TestCase):
             self.assertIs(launcher.wait_for_game(),game)
             game.close.assert_not_called()
             launch.assert_not_called()
+
+    def test_the_epic_games_stores_copy_is_started_when_steam_has_none(self):
+        game=Mock(pid=42)
+        missing=RuntimeError('Spider-Man is not running.')
+        link='com.epicgames.launcher://apps/ns%3Aitem%3Aapp?action=launch&silent=true'
+        prepare=Mock()
+        with patch.object(launcher,'find_game',side_effect=[missing,42,42]), \
+             patch.object(launcher,'Game',return_value=game),patch.object(launcher.time,'sleep'), \
+             patch.object(launcher,'steam_executable',return_value=None), \
+             patch.object(launcher,'epic_launch',return_value=link), \
+             patch.object(launcher.os,'startfile',create=True) as started, \
+             patch.object(launcher.subprocess,'Popen') as steam:
+            self.assertIs(launcher.wait_for_game(prepare=prepare,ready=lambda game: True),game)
+        started.assert_called_once_with(link)
+        prepare.assert_called_once_with()
+        steam.assert_not_called()
+        # Steam with the game installed starts Steam's copy, Epic or not.
+        with patch.object(launcher,'find_game',side_effect=[missing,42,42]), \
+             patch.object(launcher,'Game',return_value=game),patch.object(launcher.time,'sleep'), \
+             patch.object(launcher,'steam_executable',return_value=pathlib.Path('C:/Steam/steam.exe')), \
+             patch.object(launcher,'steam_has_game',return_value=True), \
+             patch.object(launcher,'epic_launch',return_value=link), \
+             patch.object(launcher.os,'startfile',create=True) as started, \
+             patch.object(launcher.subprocess,'Popen') as steam:
+            launcher.wait_for_game(ready=lambda game: True)
+        started.assert_not_called()
+        steam.assert_called_once()
 
     def test_game_closed_before_load_releases_handle(self):
         game=Mock(pid=42)

@@ -5,11 +5,13 @@
 // throw: how far the body rose after letting go), so a change to the swing's
 // physics can be measured before anyone puts the headset on.
 //
-//   spidy_swing_bench [gravity m/s^2, default 9.81] [speed limit m/s, default 40] [game]
+//   spidy_swing_bench [gravity m/s^2, default 9.81] [speed limit m/s, default 40] [game] [taut]
 //
 // With `game`, each frame runs as the game runs it (game_swing.cpp): the solver
 // predicts from the body the game has, and the game moves the body by the
-// prediction's average velocity, capped at the speed limit.
+// prediction's average velocity, capped at the speed limit. With `taut`, webs
+// in the air take their slack in and swings skim the ground as the game has
+// them (SwingConfig::taut, groundClearance 1.4 m; game_swing::physicsConfig).
 #include "spidy/swing.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -238,7 +240,11 @@ void yankCatch(SwingConfig config, float g) {
 int main(int argc, char** argv) {
     const float g = argc > 1 ? std::strtof(argv[1], nullptr) : 9.81f;
     const float limit = argc > 2 ? std::strtof(argv[2], nullptr) : 40;
-    native = argc > 3 && std::string(argv[3]) == "game";
+    bool taut = false;
+    for (int i = 3; i < argc; ++i) {
+        native |= std::string(argv[i]) == "game";
+        taut |= std::string(argv[i]) == "taut";
+    }
     OpenWorld world;
     for (const auto model : {SwingModel::classic, SwingModel::v2}) {
         SwingConfig config;
@@ -249,9 +255,13 @@ int main(int argc, char** argv) {
         config.airAcceleration = 4;
         config.maxZipImpulse = 18;
         config.zipMultiplier = 4.5f;
+        config.taut = taut;
+        config.groundClearance = taut ? 1.4f : 0.f;
         applySwingModel(config, model);
-        std::printf("%s swing (gravity %.2f, limit %.0f m/s%s)\n", model == SwingModel::v2 ? "2.0" : "Classic", g,
-                    limit, native ? ", frames as the game runs them" : "");
+        std::printf("%s swing (gravity %.2f, limit %.0f m/s%s%s)\n",
+                    model == SwingModel::v2 ? "2.0" : "Classic", g, limit,
+                    native ? ", frames as the game runs them" : "",
+                    taut ? ", taut webs and near misses" : "");
         Swing s(config);
         const auto show = [&](const std::string& name, Body body, float release, bool jump) {
             const auto r = swing(s, world, body, 45, release, jump);

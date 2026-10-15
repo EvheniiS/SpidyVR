@@ -15,9 +15,13 @@ start it checks the PC and shows what it finds:
 
 - **The game:** in every Steam library (Steam's registry entries, then
   `libraryfolders.vdf` and the app manifest), else where you point it with
-  *Change...*. It compares `Spider-Man.exe` with the supported build's SHA-256
-  (read from `tools/inspect_game.py`) and explains when the copy is the Epic
-  Games Store version or another file: it names the file's version against
+  *Change...*, or in the Epic Games Store's install manifests. It compares
+  `Spider-Man.exe` with the supported build's SHA-256 (read from
+  `tools/inspect_game.py`). Another file of `EXPECTED_VERSION` (an Epic Games
+  Store copy) is tried, marked yellow: every module checks the game's code where
+  it works with it and refuses where it differs, and a session starts such a
+  copy through the Epic Games Launcher's link when Steam has none. For any
+  other file it names the file's version against
   `EXPECTED_VERSION` and, from Steam's app manifest beside the game, the fix
   (a beta chosen in *Properties > Betas*, an update waiting, else *Verify
   integrity of game files*); only a newer version needs a Spidy update.
@@ -303,6 +307,26 @@ of impact:
   milliseconds, measures with rays how far the feet and the eyes (placed as
   before, and stood off as `GameTrackingRig` does) are from the wall, jumps
   off, and saves the game window on the wall and after the jump.
+- `tools/probe_prompt_watch.py`: what the game asks a player for, in the
+  running game with no headset. The prompt reading rides game_menu's hooks, so
+  a VR session is not needed: `SpidyMenuStart` puts the same hooks in and
+  `SpidyPromptsWatch` (0 off, 1 read, 2 read and rewrite) turns the reading on,
+  `SpidyPromptsWatched` copies out the counters, the millisecond timeline and
+  the census of every name the UI called with one example of its arguments,
+  and `SpidyPromptsNote` puts the probe's own presses in that timeline beside
+  the game's calls. `--press y` sends the game's interact every couple of
+  seconds.
+- `tools/probe_vent.py`: the same reading, plus driving the game there from one
+  attach, with a little script of steps - `a*6@2` (a press, repeated, seconds
+  apart), `walk:4` and `look:2,-1,0` (the sticks, held), `watch`, `watched`,
+  `press:y` (a press with a note), `shot:name`, `wait:2` and `release`. One
+  process for a whole run instead of one per press. `release` calls
+  `SpidyPadRelease`, which hands the player his own controller back: the
+  virtual pad holds input slot 0, and the game stops reading the keyboard once
+  it has seen a pad press, so without it a probe's press leaves whoever is at
+  the keyboard unable to move until the game is closed. A probe that never
+  submits a pad state never takes the pad at all, so a read-only watch can run
+  while someone plays.
 - `tools/probe_vr_load.py`: renders the VR views at the headset's resolution
   where the player stands and reports, per phase, the game's frame rate, its
   render commands per frame, GPU use, memory and clock, the GPU time of each
@@ -371,6 +395,34 @@ so the swing, the grab, the web shooter and the aim markers all follow it;
 fists, the T-pose calibration and the game's menus keep the controllers' own
 buttons. A change lets go of both webs, so a button held across it does
 nothing until it is let go.
+
+**Aim.** Each hand aims from its web shooter (`webShooter`, tracking.hpp,
+made in `trackedSwingInput`): the palm side of the wrist the body draws, 8 cm
+back from the controller's grip point, pointing along the hand (the grip's
+-y, from the wrist out past the knuckles; up is the thumb's side). The swing,
+the grab, the web shooter, gadgets, pointing at the game's interactions and
+the aim markers all take it, and the webs the game and the overlay draw
+start there. The controller's aim pose is not used: Meta's runtime, and
+Virtual Desktop's copy of its poses, turn it 30 degrees from the hand toward
+the thumb. Punches put the fist 13 cm on along the hand (game_punch).
+
+**Webs in the air.** game_swing's `physicsConfig` turns on
+`SwingConfig::taut` - a web in the air is no slacker than its hand made it by
+reaching toward its end (`HandState::slack`, `handSlack` 0.8 m at most),
+checked after the winch and allowing for the hand's own pull in the step, or
+those pulls are taken in twice - and `groundClearance` 1.4 m: a body a web
+holds from above has its fall turned along the ground below it at
+`groundTurn` (15 m/s^2), its speed kept, so it skims with the feet 0.4 m up.
+No web is wound in for the ground: an October 15 build that did pulled the
+player toward the web's end half the time he swung. A bare `SwingConfig` has
+both off, as it has walls and physical webs.
+
+**Webs round corners.** A web bent round edges (physical webs) is drawn by
+the game's rope from the web shooter round each edge to where it sticks: the
+ray module hands the edges on (`SpidySwingBends`, `game_swing::Bends`,
+nearest the hand first), and native_webs lays them as the rope's first points
+in the game's hand-points step (95f9c0, `native_webs::ropePoints`), as it lays
+a web held in both hands.
 
 Webs are drawn by the game's own web-line system. If they look wrong in the
 eyes, start with `Launch Spidy VR.cmd -OverlayWebs` for Spidy's overlay strands.
@@ -465,9 +517,9 @@ are printed as the graphics of Spidy's videos are: the style system's colours
 ghosts), a keyline round every shape, a hard drop instead of a shadow, and
 motion on twos: a pose held a twelfth of a second, then the next
 (`Print` in `src/web_visual.cpp`). To see a change to them without a
-headset, run `tools/preview-marks.ps1`. `-NoBody` hides the hero and draws
-gloves instead; `-NoPunch` lets fists pass through and switches the strike off
-with them. See [docs/BODY.md](BODY.md).
+headset, run `tools/preview-marks.ps1`. `-NoBody` hides the hero, with no hands
+of any kind (Spidy's own gloves went on October 15); `-NoPunch` lets fists pass
+through and switches the strike off with them. See [docs/BODY.md](BODY.md).
 
 The intro, menus, loading, the map, hint cards, cutscenes, finishers and death
 appear on a screen in front of you, as the game shows them on the monitor; VR
@@ -552,14 +604,17 @@ it took; the session log prints the first once the runtime says. A Frame on
 `touch` with `steam_frame` among the layouts taken is a binding the player
 chose in SteamVR; without it there, a SteamVR that lacks the extension.
 
-VIEW in the SPIDY VR tab (FLAT SCREEN, or VR) switches between immersive VR
-and a flat screen inside the headset; until October 12 a click of both
-thumbsticks did, which a player hit by accident (each stick's click has a use
-of its own: slow motion, the game's LB + RB). Each session starts in VR. Flat
-mode uses the
-stock game camera and the game's own controls on a real gamepad (not the
-keyboard, as above; the Touch controllers pass only the menu button and X);
-VR movement and web input are released. In immersive VR the monitor shows your
+VIEW in the SPIDY VR tab (GAME SCREEN, or VR) switches between immersive VR
+and the game as it is on the game screen inside the headset; until October 12
+a click of both thumbsticks did, which a player hit by accident (each stick's
+click has a use of its own: slow motion, the game's LB + RB). Each session
+starts in VR. GAME SCREEN plays like the game screen of menus and cutscenes
+(`vrPlay` false in `game_xr.cpp`): the stock game camera, in 3D at GAME SCREEN
+3D's depth when the HUD panel reaches it (eye mode 3, else the presented frame,
+flat), the controllers the game's Xbox controller (`Mapping::menus`) with Back
+and the D-pad added by `game_pad::ScreenControls`; VR movement, the body and
+web input are released. Until October 15 it was eye mode 2, flat, played with
+a real gamepad. In immersive VR the monitor shows your
 left eye, cut to the window's shape (the game does not render a view of its
 own then: see [Graphics settings in VR](#graphics-settings-in-vr)); in flat
 mode and on the game screen it shows the normal game view. `-GameMonitorView`
@@ -611,6 +666,28 @@ Windows kept from it) keeps its own view rendering, as with
 `--game-monitor-view` (`ray_traced_view` in `tools/run_game_vr.py`; the
 report's `eyes.ray_traced`). Turning the setting on in the game during a
 session is not covered.
+
+Since October 13's third build such a game also runs with its Aspect Ratio at
+Auto (`Graphics\ForcedAspectRatio` 0, where the game saved it). The value is
+the choice in the game's Display settings counted from Auto: the option's
+reader (`1cc1e70`) and writer (`1cca6d0`) touch offset `0x28` of the
+settings alone, which the settings table (`1cf7bc0`) names
+`ForcedAspectRatio`; `AspectRatio` beside it (`0x24`) is a number in
+thousandths. With a fixed shape two players' games ended as VR started
+(October 11; both had VR at Auto), and one report of it (16:9, a 1920 x 1080 window) ends with
+the device removed after 30 eye pictures: `gpu.completed` is
+18446744073709551615 and `gpu.pairs` 0. What the game does to an eye's view
+with a fixed shape was not looked into.
+
+Once the game's process is there, the session looks in its folder for
+another program's way into the game (`other_mods` in `tools/run_game_vr.py`):
+a file named as one of Windows' libraries (`WRAPPERS`), which the game loads
+from its own folder before Windows'. The game's folder holds none. With the
+R.E.A.L. VR mod's files beside one (`REAL_VR`) the session ends at the stage
+"checking the game's folder" with the files in the report's `other_mods`:
+that mod's `dxgi.dll` left a player's headset black in six sessions (no
+frame submitted, `slow_motion.status` 9702, once `gpu.error` 3502). Any other
+such file is named in a warning and the session goes on.
 
 Each session writes its console to `reports\game-vr-<time>-console.log`, and a
 session that ends before VR starts writes `game-vr-<time>.json` with the
@@ -697,6 +774,7 @@ reattaching after a stopped session or a rebuilt DLL.
 | `-Size 2048` | Square eye resolution instead of the runtime's recommendation (not with `-RenderScale`) |
 | `-Upscale 67` | The size the scene inside each eye is rendered at, in percent of the eye's size per side; the game's temporal anti-aliasing brings it to the eye's size (50-100; 67 by default, 100 is anti-aliasing alone) |
 | `-NoEyeAntialiasing` | The eyes as they were before October 10's eighth build: no anti-aliasing, no upscaling, for comparison |
+| `-NoPromptHelp` | Leave the game's own button prompts alone: Spidy neither reads which button they ask for nor names the VR control in them, and the interact button is the game's Y as before (the pad layer still gives the whole controller) |
 | `-NoWebGrab` | Webs swing only; they do not catch props or thugs |
 | `-NoAirWebs` | A web that meets nothing within 100 m misses instead of holding in open air |
 | `-NoWebShooter` | The trigger only reels |
@@ -706,7 +784,7 @@ reattaching after a stopped session or a rebuilt DLL.
 | `-TriggerWebs` | The trigger shoots and holds webs, and the grip reels them in and shoots web balls (WEB BUTTON: TRIGGER) |
 | `-EyeHeight 1630 -ArmLength 590` | Your T-pose calibration in millimetres (the console's last "VR settings from the headset" line has it): Spider-Man's body takes your eye height and arm length, and the first gameplay asks for none |
 | `-NoCalibrationPrompt` | Without a calibration, do not ask for the T-pose at the first gameplay (Settings > SPIDY VR > CALIBRATE BODY still does it) |
-| `-NoBody` | Hide the hero and draw gloves |
+| `-NoBody` | Hide the hero (no hands are drawn) |
 | `-NoPunch` | Fists pass through thugs |
 | `-OverlayWebs` | Spidy's overlay strands instead of the game's web lines |
 | `-FullDesktopView` | Start the game with your own window settings, not the small VR window |
@@ -768,7 +846,7 @@ was made on October 4 for a performance comparison: the game's `VSync` registry
 value went from 1 to 0 (backup in `reports/vsync-before-performance-test.json`).
 When the VR launcher starts the game, it changes only the window settings
 (windowed, size, position), frame generation, vertical sync, ray-traced
-reflections, depth of field, sharpening and Windows.Gaming.Input for that
+reflections, the aspect ratio, depth of field, sharpening and Windows.Gaming.Input for that
 session and writes them back after the game closes; see
 [Start Spider-Man in VR](#start-spider-man-in-vr).
 
@@ -845,6 +923,22 @@ cut to the window's shape about its middle (`mirrorEye` in
 `src/native_eye_gpu.cpp`, drawn over the back buffer in the Present hook).
 The view renders again the moment a game screen is wanted, in flat mode, and
 when the session stops; `-GameMonitorView` keeps it rendering throughout.
+
+Since October 13 that left eye is the one the headset showed. The XR worker
+draws Spidy's own things (gloves and webs, the aim markers, the combat marks,
+the focus meter, slow motion's colour, the calibration panel) onto the
+headset's images, after the game's eye was copied into them, so the game's
+own image of the eye has none of them, and until then the window had none
+either. After that pass the worker hands the left image to
+`native_gpu::keepShownEye`, which copies it to a texture of the bridge's own
+on the game's queue, and only when the window has drawn since the last copy:
+one eye-sized copy for each picture the window gets, none for the headset
+frames in between. `mirrorEye` draws that copy while it is fresh
+(`shownEyeFresh` in `include/spidy/monitor_rate.hpp`: half a second) and the
+game's image of the eye otherwise, which is the first picture after a menu
+and the window of a headset that takes no frames. The window's picture is
+later than it was by up to one of its own pictures. `SpidyPresentCount(3)`
+counts the presents that drew a copy, `(1)` every mirrored one.
 
 The game presents its window once a frame whether or not it rendered a view
 for it, and a present is not free: on a laptop whose screen hangs on the
@@ -1118,6 +1212,9 @@ still requires a running game or headset.
 | `src/game_grab.cpp`, `src/native_bodies.cpp`, `src/game_targets.cpp` | Web grab in the game: candidates, freed Havok props, flung bots |
 | `src/native_render_memory.cpp`, `tools/vr_launcher.py` | A larger per-frame render memory ring, installed while the game starts |
 | `src/web_visual.cpp` | Fallback game-style web strands for the headset overlay and lab |
+| `src/prompt_buttons.cpp`, `include/spidy/prompt_buttons.hpp` | The game's own button vocabulary: what each icon id of its nine device families asks of the pad, the letters its prompt texts spell out, which of them VR play can send, what the player does instead, and a prompt text rewritten in those terms. Pure and covered by the core tests; `game_pad.hpp` is built on it |
+| `src/game_prompts.cpp`, `tools/probe_prompts.py` | What the game is asking for now: the prompt and QTE interface watched through `game_menu`'s hooks on the UI's call wrapper and text lookup, the live demand the interact button sends, the counters a session report carries; plus the October 11 research exports (for a game with no VR session running) |
+| `src/game_offers.cpp`, `src/game_warp.cpp`, `include/spidy/offer_pointing.hpp`, `tools/research_warp.py` | The game's interactions on Spidy's wall: the hero's offer processor, each offer's check and a vent's own check answered as the game's crawl would where the swing holds the player, and the offers it gathered near him; a hand pointing at one and the interact's use of it - the game's own crawl entry under him (`game_warp`), its pick, then its Y; the in-game check (`research_warp.py --use`) |
 | `src/game_xr.cpp`, `src/game_tracking.cpp` | Native eye presentation and Quest controls |
 | `src/native_hud.cpp`, `include/spidy/native_hud.hpp`, `tools/probe_hud.py` | The game's HUD in VR: its panel in front of the head, the second movie (markers, subtitles, prompts) on it, and its check in the game |
 | `src/native_rays.cpp`, `src/native_movement.cpp`, `src/game_swing.cpp` | Native world queries and collision-controlled swing requests |
@@ -1125,7 +1222,7 @@ still requires a running game or headset.
 | `tools/inspect_game.py`, `tools/discover_render_types.py` | Offline game research |
 | `src/game_observer.cpp`, `tools/observe_game.py` | Opt-in native camera callback diagnostic |
 | `tools/game_driver.mjs` | Observed game launch, screenshots, and input workflow |
-| `tools/vr_display.py` | Small desktop window, no frame generation, no vertical sync, no ray-traced reflections and no Windows.Gaming.Input for VR launches; restores the game's settings |
+| `tools/vr_display.py` | Small desktop window, no frame generation, no vertical sync, no ray-traced reflections, Aspect Ratio at Auto and no Windows.Gaming.Input for VR launches; restores the game's settings |
 | `src/stereo_probe.cpp`, `src/native_eye_gpu.cpp`, `include/spidy/eye_resolution.hpp` | The eyes' scene views: their buffers, lenses, anti-aliasing and upscaling, exposure; the game's own view at the head and its rest; the staged eye pairs and the monitor's left eye |
 | `tools/probe_vr_load.py`, `tools/probe_render_commands.py`, `tools/probe_exposure.py` | The eyes' cost and picture in the game without a headset: frame rate, GPU time by view, render commands by view, and both eyes' brightness |
 | `tools/xr_runtime.py` | The OpenXR runtimes, and the one a headset is connected to (`--detect`) |

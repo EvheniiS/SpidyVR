@@ -3,6 +3,7 @@
 #include "presentation_gate.hpp"
 #include "swing.hpp"
 #include "swing_takeoff.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -35,9 +36,14 @@ inline SwingConfig physicsConfig(const Config& c) {
     physics.zipMultiplier = 4.5f;
     // Walls are the swing's own from the start (Settings::walls).
     physics.walls = true;
-    // And webs are ropes (Settings::physical).
+    // And webs are ropes (Settings::physical), taut in the air, whose swings
+    // come down to the ground no nearer than his centre, a metre over his
+    // feet here, 1.4 m over it: his feet 0.4 m (SwingConfig::taut,
+    // groundClearance).
     physics.physical = true;
     physics.diveSpeedMax = motionSpeedLimit;
+    physics.taut = true;
+    physics.groundClearance = 1.4f;
     return physics;
 }
 // MoverStandard applies a velocity command during the physics step after the
@@ -117,7 +123,7 @@ struct Hand {
     float trigger{}, grip{};
 };
 struct Command {
-    uint32_t magic = 0x5357434d, version = 6, bytes = sizeof(Command), focused{};
+    uint32_t magic = 0x5357434d, version = 5, bytes = sizeof(Command), focused{};
     uint64_t serial{};
     uint32_t leaseMs = 100, jump{};
     Hand hands[2];
@@ -135,12 +141,11 @@ struct Command {
     // (commandBytesV3) ends before them.
     float leap{};
     Vec3 look{};
-    // Version 6: each hand's knuckles (HandInput::fist); the hands' aims start
-    // at the web shooters. Versions 4 and 5 (commandBytesV5) end before them:
-    // punches at the aim's point.
-    Vec3 fists[2]{};
 };
-constexpr uint32_t commandBytesV2 = 168, commandBytesV3 = 184, commandBytesV5 = 200;
+constexpr uint32_t commandBytesV2 = 168, commandBytesV3 = 184;
+// attached: 0 none, else bits: 1 a web; 2 both hands hold it (Swing::shared:
+// the other hand's web is the same one); 4 this hand took hold of it and did
+// not shoot it (Web::taken; it stays when the other hand lets go).
 struct WebState {
     uint32_t attached{}, bodyId{};
     Vec3 anchor{};
@@ -149,8 +154,9 @@ struct WebState {
 // Data::wall: what holds the player on a wall or a ceiling now.
 enum class Surface : uint32_t {
     none,
-    wall, // the swing's own wall (SwingConfig's walls): wall running, walking
-    game, // the game's wall crawl (its actor turned onto the surface)
+    wall,  // the swing's own wall (SwingConfig's walls): wall running, walking
+    game,  // the game's wall crawl (its actor turned onto the surface)
+    floor, // the game's crawl on a floor: a vent or a duct, too low to stand in
 };
 struct Data {
     uint32_t magic = 0x53574441, version = 6, bytes = sizeof(Data), status{};
@@ -185,9 +191,8 @@ struct Data {
     float momentum{};
     uint32_t reserved{};
 };
-static_assert(sizeof(Config) == 64 && sizeof(Hand) == 52 && sizeof(Command) == 224 &&
-              offsetof(Command, tilt) == commandBytesV2 && offsetof(Command, leap) == commandBytesV3 &&
-              offsetof(Command, fists) == commandBytesV5);
+static_assert(sizeof(Config) == 64 && sizeof(Hand) == 52 && sizeof(Command) == 200 &&
+              offsetof(Command, tilt) == commandBytesV2 && offsetof(Command, leap) == commandBytesV3);
 // SpidySwingSettings: what the VR settings (the SPIDY VR tab in the game's
 // Settings) change during play.
 // grab: webs catch props and thugs (a swing started without them starts
@@ -196,9 +201,15 @@ static_assert(sizeof(Config) == 64 && sizeof(Hand) == 52 && sizeof(Command) == 2
 // airWebs: a web that meets nothing within reach holds in open air there;
 // off, it misses (Swing::allowAirAnchors). gravity: the swing's, m/s^2 (the
 // VR settings' weight), up to maxGravity. Version 4, walls: a player in the
-// air stays on the walls it comes into (Swing::allowWalls); off, the game's
-// own wall crawl takes it as before. Version 3 (settingsBytesV3, the
-// probes') ends before it and leaves the walls as they are. Version 5,
+// air stays on the walls it comes into (Swing::allowWalls); 0, the game's own
+// wall crawl takes it as before, and the wall he is on goes with the setting.
+// 2 keeps that wall and takes no other (Swing::takeNewWalls), which is what
+// indoors asks for: letting go outright drops him - the body is held 0.9 m
+// clear of its wall, so a release is a fall straight past it, measured twice
+// in the headset - while taking no new ones drops nobody and leaves the next
+// wall to the game, where its vents, doors and prompts work. Version 3
+// (settingsBytesV3, the probes') ends before it and leaves the walls as they
+// are. Version 5,
 // physical: webs are ropes (SwingConfig::physical: they bend round edges,
 // are held by the hand and pay out on the ground); off, as before October
 // 12. Version 4 (settingsBytesV4) ends before it and leaves the webs as they
@@ -219,7 +230,7 @@ static_assert(sizeof(Settings) == 44 && offsetof(Settings, walls) == settingsByt
               offsetof(Settings, physical) == settingsBytesV4 && offsetof(Settings, model) == settingsBytesV5);
 // Physical webs (SpidyRopeData): what the ropes did, for the session report.
 struct Ropes {
-    uint32_t magic = 0x53575250, version = 1, bytes = sizeof(Ropes), physical{};
+    uint32_t magic = 0x53575250, version = 2, bytes = sizeof(Ropes), physical{};
     int64_t sequence{};
     // Bends made round an edge and taken off again; webs let go because
     // something stayed in the way (no edge found, or too many); steps a web
@@ -229,8 +240,39 @@ struct Ropes {
     // of it from its end (m).
     uint32_t bends[2]{};
     float free[2]{}, whole[2]{};
+    // Version 2: grips taken on the other hand's web (EventKind::Join), and
+    // whether both hands hold one web now.
+    uint64_t joins{};
+    uint32_t shared{}, reserved{};
 };
-static_assert(sizeof(Ropes) == 80);
+static_assert(sizeof(Ropes) == 96);
+// The edges each hand's web bends round (SpidySwingBends), for drawing it
+// round them to where it sticks. Data's webs end at the nearest edge, the
+// one the swing holds the body from, and the game's rope drawn to it jumped
+// from where the web stuck to each new edge (the player, October 15: "the
+// rope origin point seem to teleport to the new edge").
+struct Bends {
+    uint32_t magic = 0x53574245, version = 1, bytes = sizeof(Bends), status{};
+    int64_t sequence{};
+    struct Hand {
+        uint32_t count{};        // edges in `points`; 0: the web lies straight
+        Vec3 end{};              // where the web sticks
+        Vec3 points[maxBends]{}; // the edges, the one nearest the hand first
+    } hands[2];
+};
+static_assert(sizeof(Bends) == 200);
+// A web's edges as Bends hands them on: its anchor is the edge nearest the
+// hand, and each edge records the one before it, back to where it sticks.
+inline Bends::Hand edgesOf(const Web& w) {
+    Bends::Hand out;
+    if (!w.attached)
+        return out;
+    out.end = w.end();
+    out.count = static_cast<uint32_t>(std::clamp(w.bent, 0, maxBends));
+    for (int k = 0; k < static_cast<int>(out.count); ++k)
+        out.points[k] = k == 0 ? w.anchor : w.bends[static_cast<size_t>(w.bent - k)].from;
+    return out;
+}
 // The most gravity a swing takes, m/s^2: every weight the VR settings offer.
 constexpr float maxGravity = 30;
 static_assert(sizeof(WebState) == 28 && sizeof(SwingLedger) == 96 && sizeof(Data) == 392 &&
@@ -257,6 +299,7 @@ enum class AimKind : uint32_t {
     blocked,   // the web misses: what the ray meets cannot hold it, or the body has no clear line
     prop,      // the web catches this prop
     character, // the web catches this character
+    strand,    // the hand is on the other hand's web: the press takes hold of that web, at `point` its end
 };
 struct Aim {
     uint32_t kind{}; // AimKind
@@ -277,11 +320,11 @@ inline bool valid(const Command& c) {
     const float tilt = t.x * t.x + t.y * t.y + t.z * t.z + t.w * t.w;
     if (c.magic != 0x5357434d ||
         !((c.version == 2 && c.bytes == commandBytesV2) || (c.version == 3 && c.bytes == commandBytesV3) ||
-          ((c.version == 4 || c.version == 5) && c.bytes == commandBytesV5) || (c.version == 6 && c.bytes == sizeof(c))) ||
+          ((c.version == 4 || c.version == 5) && c.bytes == sizeof(c))) ||
         !std::isfinite(c.leap) || c.leap < 0 || c.leap > 1 || !finite(c.look) || length(c.look) > 1.01f ||
         !c.serial || c.focused > 1 || c.jump > 1 || c.leaseMs > 250 || (c.focused && !c.leaseMs) ||
         !finite(c.move) || length(c.move) > 1.001f || !std::isfinite(c.trackingYaw) || c.dive > 1 ||
-        (c.version < 5 && c.dive) || !finite(c.fists[0]) || !finite(c.fists[1]) ||
+        (c.version < 5 && c.dive) ||
         !std::isfinite(c.sampleSeconds) || c.sampleSeconds <= 0 || c.sampleSeconds > .1f ||
         (c.focused && !c.sampleTimeNs) || !std::isfinite(tilt) || tilt < .99f || tilt > 1.01f)
         return false;
@@ -365,7 +408,7 @@ inline Input input(const Command& c) {
     }
     for (unsigned i = 0; i < 2; ++i)
         out.hands[i] = {c.hands[i].aim, c.hands[i].relative, c.hands[i].tracked != 0, c.hands[i].trigger,
-                        c.hands[i].grip, c.version >= 6 ? c.fists[i] : Vec3{}};
+                        c.hands[i].grip};
     return out;
 }
 } // namespace spidy::game_swing

@@ -48,6 +48,22 @@ struct SwingConfig {
     // wallReach. A wall: fixed, its normal within wallSlope of level.
     bool walls = false;
     float wallClearance = .9f, wallReach = 1.5f, wallSlope = .5f;
+    // Held against the wall instead (Swing::hugWalls): the body's centre this
+    // far from it, inside the game's own capsule, so its collision does meet
+    // the wall - which is the point. That is what the game answers by sticking
+    // the body to the wall in its own crawl, the one hold it calls standing,
+    // and so the one whose vents, doors and prompts work on a wall. The swing
+    // keeps holding the body the whole time; nothing lets go of it.
+    // It rests within a tenth of a metre above this, as the usual hold does
+    // above its own clearance.
+    float hugClearance = .2f;
+    // Pressed into the wall (Swing::pressWalls): the body is driven into it at
+    // this speed and the wall's clearance is not kept, so the game's own
+    // collision meets it moving. That is what the game answers with its wall
+    // state - held there, its crawl a second later - on a swing that meets a
+    // wall (October 9 headset reports); a body only held against it at rest
+    // got nothing in five seconds (October 14).
+    float pressSpeed = 3;
     // Follow shallow facade steps and clear a sill before the native capsule
     // reaches it. Deeper setbacks still end the wall.
     float wallStep = .75f;
@@ -76,6 +92,16 @@ struct SwingConfig {
     // above the body too. In the air the stick takes a wall within mountReach
     // the same way, with no speed into it.
     float mountReach = 1.3f, mountSeconds = .1f, mountHold = .5f, mountHeight = 1.2f;
+    // A standing body the stick walks at a wall mounts it: the game's jump,
+    // then the swing's wall (mountWall). On by default since October 15, the
+    // player: "use our locomotion system only and override the games state to
+    // what we need". From October 14 a wall walked onto was the game's crawl,
+    // so that its vents and doors worked; the game's interactions now work on
+    // the swing's wall (game_offers), and the crawl, its wall run and the
+    // hand-overs between them and the swing - which felt bad and twice put a
+    // player out of the world - are gone from walls. allowMounts switches it
+    // off where the game crawls the player through a vent.
+    bool mountFromGround = true;
     // Physical webs: a web is a rope (the VR settings' PHYSICAL WEBS).
     // - It bends round the edge that comes between the body and its end
     //   instead of letting go there, round maxBends edges at most, and lies
@@ -93,6 +119,43 @@ struct SwingConfig {
     //   body that had walked on back by all of that once it left the ground.
     bool physical = false;
     float bendOut = .06f, bendClearance = .35f, bendRope = .5f, handHeight = .6f, maxHandSpeed = 8;
+    // One web in both hands: a grip press with the free hand within
+    // strandReach of the other hand's web (from that hand on, toward what it
+    // hangs from) takes hold of that web instead of shooting one. Each hand
+    // holds it where it took it, as slack there as the web was. The hand
+    // nearer the web's end along it (the shorter rope) bears the body, and
+    // pulls and zips it; the other holds the slack below and moves nothing,
+    // as on a real rope. When the bearing hand lets go, the other has the
+    // web where it now is: no drop, no snap. Let go with the lower hand and
+    // take the web again above the other: hand over hand. 0: every press
+    // shoots.
+    float strandReach = .16f;
+    // In the air a web is slack only as far as its hand makes it: a body that
+    // comes nearer the web's end - thrown toward it by a zip, carried on up
+    // by a jump, swinging past close to it, turned along the ground - has the
+    // web taken in by as much, and hangs from where it got to. Until October
+    // 15 a web kept the length it was shot with, and the body fell free for
+    // all the slack it had come in by before the web caught it again: up to
+    // 56 m at a time in that day's session ("webs are too stretchy when
+    // you're in the air with them"). The slack a hand makes reaching toward
+    // the web's end (handSlack at most) it keeps, and takes up first as it
+    // draws back, so the arms pump nothing: the first build took that in too,
+    // and every move of an arm after it pulled the body up the web ("too
+    // springy"); a second kept up to 0.6 m of any slack, and caught a fast
+    // swing past close to a web's end 0.6 m late, at up to 9 m/s. On the
+    // ground and on a wall a web keeps its length, as before (payOut).
+    bool taut = false;
+    float handSlack = .8f;
+    // Near misses: a body a web holds from above in the air comes down to the
+    // ground no nearer than groundClearance (its centre over the ground), its
+    // fall turned along the ground at groundTurn (m/s^2) from as high as that
+    // takes, its speed kept. The web is not wound in for it: October 15's
+    // first build wound it in wherever the swing's bottom was under the
+    // street, from the moment it was shot - half of the next session's
+    // swinging, the player pulled toward the web's end and held at the speed
+    // limit ("throw me too much", "the wind is too strong", "i want the near
+    // misses"). 0: none.
+    float groundClearance = 0, groundTurn = 15;
     // A dive (Input::dive) in free flight: the game's own free fall
     // (herotraversalconfig: StandardFallGravity 26 m/s^2, terminal velocity
     // 42 m/s, rising at StandardFallTermVelAccel 8 m/s per second toward
@@ -276,42 +339,15 @@ inline float fallCarry(float fallSpeed) {
                                             : 40;
     return terminal / 24;
 }
-// The web shooter's nozzle, as Spider-Man's: on the palm side of the wrist,
-// at the heel of the hand (a right hand's grip frame: +y back toward the
-// forearm, +x toward the back of the hand; a left hand mirrors x). Webs leave
-// here, along the hand's line (handLine) or the controller's aim; the aim
-// pose itself sits at the knuckles.
-constexpr Vec3 webShooterFromGrip{-.02f, .075f, 0};
-inline Vec3 webShooterPoint(Pose grip, unsigned hand) {
-    const Vec3 o = webShooterFromGrip;
-    return grip.position + grip.orientation.rotate({hand == 0 ? -o.x : o.x, o.y, o.z});
-}
-// The hand's line, as Spider-Man's thwip: from the wrist straight through the
-// fist past the middle fingers' knuckles, the grip frame's -y (OpenXR's grip:
-// -z runs up the handle toward the thumb, +-x out of the palm), with the
-// handle's top as up. A natural, straight hand aims it; the controller's
-// pointer leaves its top by the thumb instead (Oct 11 2026: aims turned from
-// the pointer toward the palm by 15-90 degrees all missed the hand's line).
-inline Quat handLine(Quat grip) {
-    return grip * Quat::around({1, 0, 0}, -1.5707964f);
-}
 struct HandInput {
-    // World space, -Z forward: the hand's line (handLine) or the controller's
-    // aim, from the web shooter (webShooterPoint; trackedSwingInput).
-    Pose aim{};
+    Pose aim{};                // world space, -Z forward
     Vec3 gripRelativeToHead{}; // tracking meters, excludes artificial travel
     bool tracked{};
     // grip shoots and holds this hand's web; trigger reels it in (a free
     // hand's shoots a web ball). The controller's own grip and trigger unless
     // the player swapped them (trackedSwingInput).
     float trigger{}, grip{};
-    // World space: the knuckles (the controller's aim point), where punches
-    // land; the aim's point when it is not known.
-    Vec3 fist{};
 };
-inline Vec3 fistPoint(const HandInput& h) {
-    return finite(h.fist) && (h.fist.x != 0 || h.fist.y != 0 || h.fist.z != 0) ? h.fist : h.aim.position;
-}
 struct Input {
     std::array<HandInput, 2> hands{};
     Vec3 move{}; // world horizontal direction, magnitude <= 1
@@ -363,6 +399,11 @@ struct Web {
     // The edges it bends round, from its end on; `anchor` is the last one.
     std::array<Bend, maxBends> bends{};
     int bent{};
+    // Which web this is: each shot makes a new one. A hand that takes hold of
+    // the other hand's web (SwingConfig::strandReach) holds the same one,
+    // `taken` and not shot by it.
+    std::uint32_t strand{};
+    bool taken{};
     // Where the web sticks.
     Vec3 end() const {
         return bent ? bends[0].from : anchor;
@@ -397,6 +438,7 @@ enum class EventKind {
     Wrap,     // a web bent round an edge
     Unwrap,   // it came off its last one
     Leap,     // a charged leap left the ground; strength: its charge
+    Join,     // a hand took hold of the other hand's web
     Catch,    // an elastic web caught the body; strength: how fast it was going out
     JumpOff,  // a jump left the swing (its webs' releases come first)
 };
@@ -441,6 +483,81 @@ class Swing {
     // Whether a body in the air stays on the walls it comes into from now on
     // (SwingConfig's walls); off, it leaves the one it is on.
     void allowWalls(bool allowed);
+    // Whether it takes NEW walls from now on. Off it keeps the one it has and
+    // takes no other, so the next wall after this one is the game's - its own
+    // crawl, the only hold the game itself calls standing, and so the only one
+    // whose vents, doors and prompts work on a wall.
+    //
+    // This is what indoors asks for. Switching the walls off outright leaves
+    // the wall at once (allowWalls -> leaveWall), and the body is held 0.9 m
+    // clear of it, so that is a fall straight past it - measured twice in the
+    // headset, October 13 and 14, both times as a drop the player did not ask
+    // for. Taking no new ones drops nobody: he keeps what he is on until he
+    // leaves it himself, and the game has the next.
+    void takeNewWalls(bool allowed) {
+        newWalls_ = allowed;
+    }
+    bool takingNewWalls() const {
+        return newWalls_;
+    }
+    // Whether the wall the body is on holds it against itself (hugClearance)
+    // rather than wallClearance out. It still holds it: the body is drawn in
+    // at a walk, never let go of.
+    void hugWalls(bool on) {
+        hug_ = on;
+    }
+    bool huggingWalls() const {
+        return hug_;
+    }
+    // Whether the wall the body is on is pressed into (pressSpeed) rather than
+    // held off. The swing still holds the body: it does not leave the wall.
+    void pressWalls(bool on) {
+        press_ = on;
+    }
+    bool pressingWalls() const {
+        return press_;
+    }
+    // The surface the GAME holds the body on now - its own wall crawl - as its
+    // normal out of it and a point of its face; zero while it holds the body
+    // on none. A web's shot is checked for a clear line from the body to its
+    // anchor ("hands cannot shoot through a wall"), and on the game's crawl
+    // the body is on the wall itself, so that line began at its surface: a
+    // player who had walked up a wall could not swing off it (October 14, the
+    // first mission's shaft: no web held in 160 tries from the crawl). It
+    // begins wallClearance out, as it does from a wall of the swing's own.
+    //
+    // And for backSeconds after, no wall is taken whose face is turned
+    // against it and lies behind it: that is its own face met from inside it.
+    // Off the game's crawl the body is on the wall's surface, inside its
+    // collision, and a ray from there meets that face from behind, turned
+    // toward the body; taken, it held a player on the wrong side of the first
+    // mission's shaft until he fell out of the world (October 15,
+    // game-vr-20261015-094756 at 55 s: 0.6 m behind it). An outside corner's
+    // next face is never turned against the last one.
+    static constexpr float backSeconds = 1.5f;
+    void supportSurface(Vec3 normal, Vec3 point = {}) {
+        support_ = finite(normal) && length(normal) > .5f ? normalized(normal) : Vec3{};
+        if (length(support_) > .5f && finite(point) && length(point) > 0) {
+            back_ = {point, support_};
+            backLeft_ = backSeconds;
+        }
+    }
+    // Whether walking at a wall - or on along the game's own crawl - mounts
+    // the swing's wall from now on (with SwingConfig::mountFromGround). Off
+    // where the game crawls the player through a vent or a duct: a mount
+    // there is the game's jump inside a duct.
+    void allowMounts(bool allowed) {
+        mounts_ = allowed;
+    }
+    // Whether the game holds the body in one of its own wall states now (its
+    // crawl, its grasp, its run and the turns between them). No wall is taken
+    // from there but by the mount's jump: the body is on the wall's surface,
+    // inside its collision, and a ray from there meets the back of the wall,
+    // turned toward the body. Taken, it held a player behind the first
+    // mission's shaft until he fell out of the world (October 15).
+    void gameHoldsWall(bool holds) {
+        gameHolds_ = holds;
+    }
     // Whether webs are ropes from now on (SwingConfig::physical). Off, a web
     // that bends round an edge hangs from that edge as if it had stuck there.
     void allowPhysical(bool allowed);
@@ -487,6 +604,16 @@ class Swing {
     const std::array<Web, 2>& webs() const {
         return webs_;
     }
+    // Both hands hold one web (SwingConfig::strandReach).
+    bool shared() const {
+        return webs_[0].attached && webs_[1].attached && webs_[0].strand && webs_[0].strand == webs_[1].strand;
+    }
+    // Hand `hand` is free and on the other hand's web, as of the latest
+    // input: its grip press would take hold of that web, and shoot none.
+    bool onStrand(int hand) const;
+    // Hand `hand`'s web holds the body when taut: any web but the longer
+    // rope of two hands on one web.
+    bool bears(int hand) const;
     const SwingConfig& config() const {
         return config_;
     }
@@ -539,6 +666,12 @@ class Swing {
         float stretch{}, stretchSpeed{}, give{};
         float omega{}; // the stretching rope's spring, rad/s (catchDepth stiffens it)
         bool taut{};   // the rope held the body at the end of the last step
+        // The same place whatever the webs are, as the latest sample had it:
+        // where the hand takes hold of the other hand's web.
+        Vec3 reach{};
+        // The slack this hand made reaching toward its web's end, which a
+        // taut web keeps (SwingConfig::taut).
+        float slack{};
     };
     void inputs(float dt, const Input&, const WorldQueries&);
     void step(float dt, const Input&, const WorldQueries&, const World* collision);
@@ -606,6 +739,9 @@ class Swing {
     // The share of this hand's winch rate the body's velocity takes up, given
     // the unit direction from its anchor to the body.
     float follow(int hand, Vec3 radial) const;
+    // Turns the fall of a body a web holds along the ground near it, for a
+    // step of `dt` (SwingConfig::groundClearance).
+    void skimGround(float dt, const WorldQueries&);
     SwingConfig config_;
     Body body_{};
     std::array<Web, 2> webs_{};
@@ -624,6 +760,24 @@ class Swing {
     // Time the wall's ray has missed, time since a wall jump, and what is
     // left of the push over a wall's top edge, against crestNormal_.
     float wallLost_{}, sinceWallJump_ = 100, crest_{};
+    // Whether a wall the body comes into is taken (takeNewWalls). The wall it
+    // is already on is kept either way, corners of that wall included.
+    bool newWalls_ = true;
+    bool hug_{}, press_{};
+    // Mounts allowed (allowMounts); the game holds the body on a wall of its
+    // own (gameHoldsWall).
+    bool mounts_ = true, gameHolds_{};
+    Vec3 support_{};
+    // The game's crawl's surface as it last held the body there (a point of
+    // its face, its normal), and how long its back is still refused.
+    struct Face {
+        Vec3 point{}, normal{};
+    } back_{};
+    float backLeft_{};
+    // The clearance the wall holds the body at now.
+    float clearance() const {
+        return hug_ ? config_.hugClearance : config_.wallClearance;
+    }
     Vec3 crestNormal_{};
     // Rounding a corner onto the wall's next face: the way along that face,
     // and the time left to come in front of it.
@@ -657,5 +811,7 @@ class Swing {
     // raised it, and the times it has reached momentumHigh.
     float momentum_{}, sinceMomentum_ = 100, sinceLetGo_ = 100, sinceJumpOff_ = 100, sinceYank_ = 100;
     uint32_t surges_{};
+    // Webs shot so far (Web::strand).
+    std::uint32_t strands_{};
 };
 } // namespace spidy

@@ -1,7 +1,9 @@
 #include "spidy/body_calibration.hpp"
 #include "spidy/copy_eye_texture.hpp"
 #include "spidy/d3d12_renderer.hpp"
+#include "spidy/gadget_wheel.hpp"
 #include "spidy/lab_world.hpp"
+#include "spidy/tracking.hpp"
 #include "spidy/web_visual.hpp"
 #include <algorithm>
 #include <cmath>
@@ -203,9 +205,12 @@ int main(int argc, char** argv) {
             throw std::runtime_error("Eye parallax is reversed or missing");
         D3D12Renderer overlay;
         overlay.initialize(renderer.device(), renderer.queue());
+        // Two hand-sized blocks, one either side, in the overlay.
         std::vector<Vertex> hands;
-        addTrackedHand(hands, {{-.15f, 19.5f, 18.5f}, {}}, 0, 1, true);
-        addTrackedHand(hands, {{.15f, 19.5f, 18.5f}, {}}, 1, .3f, false);
+        const Vec3 red{.65f, .025f, .035f}, blue{.035f, .06f, .24f};
+        addBox(hands, {-.19f, 19.48f, 18.4f}, {-.11f, 19.52f, 18.59f}, red);
+        addBox(hands, {.11f, 19.48f, 18.4f}, {.19f, 19.52f, 18.59f}, red);
+        addBeam(hands, {.15f, 19.5f, 18.5f}, {.15f, 19.47f, 18.35f}, .012f, blue);
         std::array<std::vector<unsigned char>, 2> overlayPixels;
         std::array<D3D12Renderer::ViewTarget, 2> pairedViews;
         for (unsigned eye = 0; eye < 2; ++eye) {
@@ -263,6 +268,55 @@ int main(int argc, char** argv) {
         }
         std::cout << "PASS nonblocking eye snapshots after asynchronous overlays: exact pixels.\n";
         {
+            // The window's mirror: the image the headset is about to show goes to a
+            // texture of the bridge's own right behind an asynchronous overlay, as
+            // native_gpu::keepShownEye copies it, from a typed and a typeless image.
+            // The copy rests as a copy source and is read as a shader resource; it
+            // has the overlay's drawings exactly, and the headset's image stays.
+            auto shownDesc = targets[0]->GetDesc();
+            shownDesc.Flags = D3D12_RESOURCE_FLAG_NONE;
+            ComPtr<ID3D12Resource> shown;
+            require(renderer.device()->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &shownDesc,
+                                                               D3D12_RESOURCE_STATE_COPY_SOURCE, nullptr,
+                                                               IID_PPV_ARGS(&shown)));
+            auto barriers = [](ID3D12GraphicsCommandList* commands, UINT n, const D3D12_RESOURCE_BARRIER* b) {
+                commands->ResourceBarrier(n, b);
+            };
+            for (unsigned eye = 0; eye < 2; ++eye) {
+                const auto windowDesc = copied[eye]->GetDesc();
+                ComPtr<ID3D12Resource> window;
+                require(renderer.device()->CreateCommittedResource(
+                    &heap, D3D12_HEAP_FLAG_NONE, &windowDesc, D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr,
+                    IID_PPV_ARGS(&window)));
+                renderer.waitIdle();
+                require(allocator->Reset());
+                require(list->Reset(allocator.Get(), nullptr));
+                overlay.renderViews(pairedViews, hands, true, false);
+                copyEyeTexture(list.Get(), copied[eye].Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, shown.Get(),
+                               barriers, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                D3D12_RESOURCE_BARRIER read{};
+                read.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                read.Transition = {shown.Get(), D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                                   D3D12_RESOURCE_STATE_COPY_SOURCE,
+                                   D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+                list->ResourceBarrier(1, &read);
+                std::swap(read.Transition.StateBefore, read.Transition.StateAfter);
+                list->ResourceBarrier(1, &read);
+                copyEyeTexture(list.Get(), shown.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE, window.Get(),
+                               barriers);
+                require(list->Close());
+                ID3D12CommandList* commands = list.Get();
+                renderer.queue()->ExecuteCommandLists(1, &commands);
+                renderer.waitIdle();
+                if (renderer.readback(window.Get()) != overlayPixels[eye])
+                    throw std::runtime_error("The window's copy differs from the image the headset got");
+                if (overlay.readback(copied[eye].Get()) != overlayPixels[eye])
+                    throw std::runtime_error("The window's copy changed the image the headset got");
+            }
+            std::cout << "PASS the window's copy of the shown eye behind an asynchronous overlay: exact "
+                         "pixels.\n";
+        }
+        {
             // Game-style webs: a taut web with its splat, a slack web, and one
             // still being shot. Drawn over the left eye for visual inspection.
             const Pose camera{{-.032f, 19.7f, 19}, {}};
@@ -272,17 +326,17 @@ int main(int argc, char** argv) {
             const Pose left{{-.17f, 19.4f, 18.5f}, Quat{0, 0, 0, 1}};
             std::vector<Vertex> webs = hands;
             WebLine line;
-            line.start = webWrist(right);
+            line.start = webShooter(right, 1).position;
             line.end = {17, 30, -5};
             appendWeb(webs, line, camera.position, pixelAngle);
             line = {};
-            line.start = webWrist(left);
+            line.start = webShooter(left, 0).position;
             line.end = {-12, 26, -20};
             line.slack = 3;
             line.seed = 1.7f;
             appendWeb(webs, line, camera.position, pixelAngle);
             line = {};
-            line.start = webWrist(right);
+            line.start = webShooter(right, 1).position;
             line.end = {5, 35, -40};
             line.extended = .6f;
             appendWeb(webs, line, camera.position, pixelAngle);
@@ -300,6 +354,40 @@ int main(int argc, char** argv) {
             if (argc >= 2)
                 saveBmp(std::filesystem::path(argv[1]) / "web-overlay.bmp", image, width, height);
             std::cout << "PASS game-style web overlay: " << drawn << " pixels, " << white << " bright.\n";
+        }
+        {
+            // The gadget wheel 0.45 m ahead of the left eye, facing it: the web
+            // shooter at the top and seven gadgets round it, the impact web lit
+            // and the spider-drone equipped. Saved for visual inspection.
+            const Pose camera{{-.032f, 19.7f, 19}, {}};
+            const auto vp = multiply(projection(-.8f, .8f, -.65f, .65f), viewMatrix(camera));
+            GadgetWheelView wheel;
+            wheel.open = true;
+            wheel.age = 1;
+            wheel.frame.centre = camera.position + Vec3{0, -.05f, -.45f};
+            const Gadget all[] = {Gadget::webShooter,  Gadget::impactWeb,       Gadget::webBomb,
+                                  Gadget::electricWeb, Gadget::tripMine,        Gadget::concussionBlast,
+                                  Gadget::spiderDrone, Gadget::suspensionMatrix};
+            for (int p = 0; p < gadgetPlaces; ++p) {
+                wheel.places[static_cast<size_t>(p)] = all[p];
+                wheel.most[static_cast<size_t>(p)] = p ? 4 : 0;
+                wheel.ammo[static_cast<size_t>(p)] = static_cast<uint8_t>(p == 5 ? 0 : 3);
+            }
+            wheel.lit = 1;
+            wheel.equipped = 6;
+            std::vector<Vertex> drawnWheel;
+            appendGadgetWheel(drawnWheel, wheel);
+            const auto before = overlay.readback(copied[0].Get());
+            overlay.render(copied[0].Get(), DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, width, height, vp, drawnWheel, true);
+            const auto image = overlay.readback(copied[0].Get());
+            size_t drawn{};
+            for (size_t i = 0; i < image.size(); i += 4)
+                drawn += !std::equal(image.begin() + i, image.begin() + i + 4, before.begin() + i);
+            if (drawn < 2000)
+                throw std::runtime_error("Gadget wheel missing");
+            if (argc >= 2)
+                saveBmp(std::filesystem::path(argv[1]) / "gadget-wheel.bmp", image, width, height);
+            std::cout << "PASS gadget wheel overlay: " << drawn << " pixels.\n";
         }
         {
             // Aim markers over the left eye, translucent and farthest first as
