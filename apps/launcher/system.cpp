@@ -544,6 +544,7 @@ Settings loadSettings() {
         else if (key == "trigger_webs") o.triggerWebs = number() != 0;
         else if (key == "wall_run") o.wallRun = number() != 0;
         else if (key == "swing_model") o.swingModel = std::clamp(number(), 0, 1);
+        else if (key == "two_hand_pull") o.twoHandPull = number() != 0;
         else if (key == "game_depth_of_field") o.gameDepthOfField = number() != 0;
         else if (key == "game_sharpening") o.gameSharpening = number() != 0;
         // physical_webs (before October 15) is no longer read: webs are always physical.
@@ -604,6 +605,7 @@ void saveSettings(const Settings& settings) {
          << "\naim_markers=" << o.aimMarkers << "\nair_webs=" << o.airWebs << "\nflips=" << o.flips
          << "\ntrigger_webs=" << o.triggerWebs << "\nstand_on_walls=" << o.standOnWalls
          << "\nwall_run=" << o.wallRun << "\nswing_model=" << o.swingModel
+         << "\ntwo_hand_pull=" << o.twoHandPull
          << "\ngame_depth_of_field=" << o.gameDepthOfField
          << "\ngame_sharpening=" << o.gameSharpening
          << "\nrender_scale=" << o.renderScale << "\nupscale=" << o.upscale

@@ -60,11 +60,12 @@ the protocol versions are renumbered against upstream at that time.
 | Dive, as the game has it | `50f98ac` | on (R-stick click in the air) | yes, Oct 10: works |
 | ~~Webs leave from the palm-side wrist shooter~~ | `7acc038` | dropped in the 0.3.7 merge: upstream's own | — |
 | ~~Aim webs along the hand's line (Aim: Hand / Controller)~~ | `7af81fb` `4718401` | dropped in the 0.3.7 merge: upstream's own, no Controller option | — |
-| Swing model 2.0 on 0.3.7's taut webs, near misses and one web in both hands | merge | Classic (2.0 opt-in) | no |
+| Swing model 2.0 on 0.3.7's taut webs, near misses and one web in both hands | merge | Classic (2.0 opt-in) | yes, Oct 15 21:32: inertia barely different from upstream's (its taut webs fix most catches too) |
+| Two-hand pull: the hand that grabs your web pulls you up it | this commit | off (launcher toggle) | no |
 | Swing model 2.0 + swing ledger | `91afe65` | Classic (2.0 opt-in) | yes, Oct 11: "felt pretty good" |
 | Swing model 2.0, round 2: speed boost, momentum meter | `28740bc` | Classic (2.0 opt-in) | no |
 | Swing model 2.0, closer to the game's code (boost, gravity, catch, jump off) | `6070651` `c345f36` `933748e` `645b85d` | Classic (2.0 opt-in) | yes, Oct 13 02:51: feels better |
-| Swing model 2.0: reeling in draws you to the web without launching you | `830aa3f` | Classic (2.0 opt-in) | not tried in the headset |
+| Swing model 2.0: reeling in draws you to the web without launching you | `830aa3f` | Classic (2.0 opt-in) | yes, Oct 15 21:32: what he liked most |
 | Don't save a crashed session's all-zero settings | `fe566dc` | — (fix) | — |
 | Smoothness probe: new-pair gap percentiles in the run report | `f40cd5b` | — (diagnostic) | no |
 | Log which window takes the foreground | `2248215` | — (diagnostic) | yes: caught `msrdc.exe` (WSLg) |
@@ -183,8 +184,24 @@ and flight above where it began) and **throw** (rise after letting go).
   Left out: the Fall band's horizontal damping, the skill-gated extra rise,
   the release (no jump) floors and the jump redirect zones.
 
-**Swing model 2.0: a gentler reel** (`830aa3f`; Oct 13; not tried in
-the headset). Oct 13 02:51 (limit 40, weight 100): the trigger "pulls you
+**Two-hand pull** (Oct 16; launcher **Two-hand pull**, off by default;
+not tried in the headset). Upstream 0.3.7 lets the free hand take hold of
+the other hand's web (only between the first hand and the web's end, so
+it takes it above). With the toggle on, drawing **the hand that took hold**
+(`Web::taken`) down the web winds the web in, as the reel does, on top of
+the hand's own pull: at 3 x the hand's speed along
+the web past 0.5 m/s, no faster than the reel (16 m/s in the game), and at
+most 1.5 m of web per pull; moving the hand back up the web starts the next
+pull. It goes through the same winch as the trigger, so in 2.0 the gentle
+reel's limit (`reelSpin`) applies, and the ledger books it as `reel`. Both
+swing models. `SwingConfig::twoHandPull`, `haulGain`, `haulDeadzone`,
+`haulLength`. The hand that shot the web pulls nothing (he asked
+for the grabbing hand, not the lower one). Test: the grabbing hand drawn
+down 0.3 m at 1.8 m/s takes in 0.65 m more than without; a long draw stops
+at 1.5 m; back up and down again pulls again; a slow draw takes nothing.
+
+**Swing model 2.0: a gentler reel** (`830aa3f`; Oct 13; tried Oct 15
+21:32: what he liked most in the A/B with upstream 0.3.7). Oct 13 02:51 (limit 40, weight 100): the trigger "pulls you
 through the web upward... too aggressive". 196 reels, each +23 m of height
 (speed and height) median, +52 m at p90, ending at +12 m/s up (p90 +31). A
 winch shortening a taut rope spins the body up round its anchor as a skater
@@ -255,7 +272,8 @@ report counts `focus_changes`.
 
 - **XR config version 27, 672 bytes.** Upstream 0.3.7 is version 23,
   664 bytes (ending `screenDepth`, `spare`). The fork appends `swingModel`
-  and a spare word (`forkSpare`, must be 0). Option bits are upstream's
+  and `twoHandPull` (0 or 1; was a spare word that had to be 0, so older
+  runners still work). Option bits are upstream's
   (up to `0x100000`, no prompt help); the fork uses none.
 - **Swing command version 5, 200 bytes.** Upstream 0.3.7 is version 4,
   200 bytes. Fork version 5 = upstream's layout with `dive` in its
@@ -263,10 +281,11 @@ report counts `focus_changes`.
   shooter). Versions 2-4 still work, with no dive.
 - **Swing settings version 6, 44 bytes.** Upstream 0.3.7 is version 5,
   36 bytes (`physical`; walls now up to 4). The fork appends `model`,
-  `reserved`.
+  `twoHandPull` (was `reserved`, 0).
 - **Swing data version 6** (392 bytes: ledger, momentum); upstream's is
   unchanged at version 4, 272 bytes. The probes' older versions still work.
-- **launcher.ini:** `swing_model`. **run_game_vr.py:** `--swing-model`.
+- **launcher.ini:** `swing_model`, `two_hand_pull`. **run_game_vr.py:** `--swing-model`,
+  `--two-hand-pull`.
 - New files: `apps/swing_bench.cpp`, `include/spidy/dive_toggle.hpp`,
   `docs/GAME-SWING-RESEARCH.md`, `tools/analyze_swings.py`, `tools/game_configs.py`.
 - Rebasing onto 0.2.12 collided twice in the XR config (both sides grew it

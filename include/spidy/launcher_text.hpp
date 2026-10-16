@@ -507,6 +507,9 @@ struct SessionOptions {
     // The swing (SwingModel): 0 classic, as in 0.2.11; 1 2.0, an elastic web that keeps the speed of a fall it
     // catches, a swing that leaves faster than it came in, and A to jump off a swing.
     int swingModel = 0;
+    // The hand that takes hold of the other hand's web, drawn down it, winds the web in, as the reel does: a
+    // little, a pull at a time. Off, it only climbs the web.
+    bool twoHandPull = false;
     int hud = 2; // the game's HUD in the headset: 0 off, 1 small, 2 medium, 3 large
     // Walking a wall or stopped on it, your view turns so that the wall is your floor; off, you stay upright.
     bool standOnWalls = true;
@@ -560,6 +563,8 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
         args.emplace_back(L"--flips");
     if (options.triggerWebs)
         args.emplace_back(L"--trigger-webs");
+    if (options.twoHandPull)
+        args.emplace_back(L"--two-hand-pull");
     if (!options.wallRun)
         args.emplace_back(L"--no-wall-run");
     if (options.gameDepthOfField)

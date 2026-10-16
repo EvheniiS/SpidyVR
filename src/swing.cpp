@@ -92,6 +92,9 @@ Swing::Swing(SwingConfig c) : config_(c) {
         throw std::invalid_argument("Invalid physical web");
     if (c.groundClearance > 0 && !(c.groundTurn > 0))
         throw std::invalid_argument("Invalid ground clearance");
+    if (!(c.haulGain >= 0) || !(c.haulDeadzone >= 0) || !(c.haulLength >= 0) || !std::isfinite(c.haulGain) ||
+        !std::isfinite(c.haulDeadzone) || !std::isfinite(c.haulLength))
+        throw std::invalid_argument("Invalid two-hand pull");
     limit_ = c.maxSpeed;
 }
 void Swing::allowPhysical(bool allowed) {
@@ -228,6 +231,9 @@ void Swing::setGravity(float gravity) {
 }
 void Swing::setModel(SwingModel model) {
     applySwingModel(config_, model);
+}
+void Swing::allowTwoHandPull(bool allowed) {
+    config_.twoHandPull = allowed;
 }
 void Swing::allowAirAnchors(bool allowed) {
     config_.airAnchors = allowed;
@@ -648,6 +654,7 @@ void Swing::release(int i, EventKind reason) {
     h.stretch = h.stretchSpeed = h.give = 0;
     h.drawn = {};
     h.slack = 0;
+    h.haul = h.hauled = 0;
     if (was && !webs_[1 - i].attached)
         endSwing();
 }
@@ -938,6 +945,7 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
             s.zipUsed = hands_[o].zipUsed;
             s.pullDistance = s.pullTime = s.obstructed = s.slack = 0;
             s.taut = false;
+            s.haul = s.hauled = 0;
             s.stretch = s.stretchSpeed = s.give = 0;
             s.drawn = {};
             events_.push_back({EventKind::Join, i, .5f});
@@ -1018,6 +1026,19 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
                 } else {
                     s.pullDistance = s.pullTime = 0;
                 }
+            }
+        }
+        // Two-hand pull: the hand that took hold of the other's web, drawn
+        // down it (above the other hand or below it).
+        s.haul = 0;
+        if (config_.twoHandPull && w.attached && w.taken && shared() && s.sample && dt > 0) {
+            const Vec3 delta = trackingTurn(in).rotate(h.gripRelativeToHead - s.previous);
+            const float down = -dot(delta, normalized(w.anchor - body_.position)) / dt;
+            if (down < 0)
+                s.hauled = 0; // back up the web: the next pull
+            else if (down > config_.haulDeadzone && s.hauled < config_.haulLength) {
+                s.haul = std::min((down - config_.haulDeadzone) * config_.haulGain, config_.reelSpeed);
+                s.hauled += s.haul * dt;
             }
         }
         s.previous = h.gripRelativeToHead;
@@ -1224,6 +1245,12 @@ void Swing::step(float dt, const Input& in, const WorldQueries& world, const Wor
     for (int i = 0; i < 2; ++i)
         if (webs_[i].attached && hands_[i].reeling)
             rates[i] = config_.reelSpeed;
+    // The pull of the hand that took hold winds in the web as the hand that
+    // bears the body has it (the same hand, or the other).
+    if (config_.twoHandPull && shared())
+        for (int i = 0; i < 2; ++i)
+            if (bears(i))
+                rates[i] = std::max({rates[i], hands_[0].haul, hands_[1].haul});
     const auto lengths = reeled(rates, dt);
     for (int i = 0; i < 2; ++i) {
         hands_[i].winch = (webs_[i].length - lengths[i]) / dt;

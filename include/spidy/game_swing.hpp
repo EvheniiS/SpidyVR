@@ -223,7 +223,8 @@ struct Settings {
     float gravity = 6;
     uint32_t walls = 1;
     uint32_t physical = 1;
-    uint32_t model{}, reserved{};
+    uint32_t model{};
+    uint32_t twoHandPull{}; // version 6: 1, the lower hand on a web both hands hold winds it in
 };
 constexpr uint32_t settingsBytesV3 = 28, settingsBytesV4 = 32, settingsBytesV5 = 36;
 static_assert(sizeof(Settings) == 44 && offsetof(Settings, walls) == settingsBytesV3 &&

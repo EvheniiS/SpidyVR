@@ -914,7 +914,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidySwingSettings(void* input) {
           (s.version == 5 && s.bytes == settingsBytesV5) || (s.version == 6 && s.bytes == sizeof(s))) ||
         s.grab > 1 || !std::isfinite(s.maxSpeed) || s.maxSpeed <= 0 || s.maxSpeed > motionSpeedLimit ||
         s.airWebs > 1 || !std::isfinite(s.gravity) || s.gravity < 0 || s.gravity > maxGravity || s.walls > 4 ||
-        s.physical > 1 || s.model > static_cast<uint32_t>(SwingModel::v2) || s.reserved)
+        s.physical > 1 || s.model > static_cast<uint32_t>(SwingModel::v2) || s.twoHandPull > 1)
         return 2001;
     AcquireSRWLockExclusive(&lifecycle);
     DWORD result{};
@@ -947,6 +947,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidySwingSettings(void* input) {
             solver.allowPhysical(s.physical != 0);
         if (s.version >= 6) {
             solver.setModel(static_cast<SwingModel>(s.model));
+            solver.allowTwoHandPull(s.twoHandPull != 0);
             swingModel = s.model;
         }
         // A swing started without the grab (-NoWebGrab) offers it from now on.

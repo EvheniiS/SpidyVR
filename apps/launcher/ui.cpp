@@ -1048,6 +1048,10 @@ void App::optionsCard(ImVec2 size) {
                         : "Classic: the swing as it was in 0.2.11. 2.0 tries an elastic web, a faster swing, A to "
                           "jump off and momentum.",
            S(150), [&] { stepCombo("##swingModel", kSwingModels, kSwingModelValues, 2, &o.swingModel); });
+    option("Two-hand pull",
+           "Take hold of your web with the other hand, then draw that hand down the web to pull yourself up it a "
+           "little, as the reel does; off, that hand only climbs the web.",
+           S(40), [&] { changed |= toggle("##twoHandPull", &o.twoHandPull); });
     option("Web button", "Which button shoots and holds a web; the other reels in and shoots web balls.",
            S(150), [&] {
                static constexpr int buttons[] = {0, 1};

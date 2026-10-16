@@ -1570,6 +1570,9 @@ def main():
     p.add_argument('--swing-model', type=int, default=0, choices=(0, 1),
                    help='The swing: 0 classic (0.2.11), 1 2.0 (an elastic web that keeps the speed of a fall it catches, '
                         'a swing that leaves faster than it came in, A jumps off a swing)')
+    p.add_argument('--two-hand-pull', action='store_true',
+                   help="The hand that takes hold of the other hand's web, drawn down it, winds the web in, as "
+                        'the trigger does: a little, a pull at a time')
     p.add_argument('--no-body', action='store_true',
                    help="Keep the hero hidden in VR (gloves drawn over the image) instead of your own body")
     p.add_argument('--no-punch', action='store_true', help='Fists pass through thugs instead of punching them')
@@ -1809,7 +1812,7 @@ def session(a, startup):
             runtime_path(manifest) + struct.pack('<16I', a.snap_turn, a.haptics, a.screen_size, a.smooth_turn,
                                                  a.render_scale, a.weight, a.eye_height, a.arm_length, a.hud,
                                                  a.flip_speed, a.upscale, a.monitor_rate, a.screen_depth, 0,
-                                                 a.swing_model, 0)
+                                                 a.swing_model, int(a.two_hand_pull))
         startup.stage = 'starting VR'
         code = call_with_payload(process, xr['SpidyXrStart'], config)
         if code:

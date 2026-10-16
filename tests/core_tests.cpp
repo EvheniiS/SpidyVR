@@ -1024,6 +1024,51 @@ int main() {
         for(int i=0;i<30;++i){in.hands[0].gripRelativeToHead.y-=.01f;step();}
         near(intent.target.y,.6f,.04f);
     });
+    test("two-hand pull: the hand that took hold of the web, drawn down it, winds it in, a pull at a time", [physical] {
+        // The left hand shot the web; the right took hold of it 0.3 m above. hand: the one drawn down.
+        const auto run=[&](bool on,int hand,int steps,float each,float* taken,float* risen,bool again=false){
+            auto c=physical();c.twoHandPull=on;c.reelSpeed=16;
+            TestWorld w;Swing s(c);auto in=aimed();in.hands[0].trigger=0;
+            in.hands[1]={in.hands[0].aim,{0,.3f,0},true,0,0};
+            Body body{{0,0,0},{},false};
+            auto intent=s.predictNativeStep(1.f/90,in,w,body);
+            const auto step=[&]{body={intent.target,intent.velocity,false};intent=s.predictNativeStep(1.f/90,in,w,body);};
+            step();in.hands[1].grip=1;step();
+            check(s.shared()&&s.webs()[1].taken&&!s.webs()[0].taken,"the right hand did not take hold of the web");
+            const float rope=s.webs()[1].length;
+            const auto draw=[&](float by){
+                for(int i=0;i<steps;++i){in.hands[hand].gripRelativeToHead.y-=by;intent.velocity={};step();}};
+            draw(each);
+            float from=rope;
+            // Back up the web, and down again: the next pull.
+            if(again){draw(-each);from=s.webs()[1].length;draw(each);}
+            *taken=from-s.webs()[1].length;*risen=intent.target.y;
+        };
+        float off{},offUp{},on{},onUp{};
+        // The right hand down 0.3 m at 1.8 m/s: (1.8 - 0.5) x 3 = 3.9 m/s of web for 1/6 s, over its own pull.
+        run(false,1,15,.02f,&off,&offUp);
+        run(true,1,15,.02f,&on,&onUp);
+        near(on-off,.65f,.1f);
+        check(onUp>offUp+.5f,"the pull did not bring the body up the web");
+        // On down the web: no more than 1.5 m in one pull.
+        run(false,1,75,.02f,&off,&offUp);
+        run(true,1,75,.02f,&on,&onUp);
+        near(on-off,1.5f,.1f);
+        // Back up the web and down again: a second pull as long as the first.
+        run(false,1,15,.02f,&off,&offUp,true);
+        run(true,1,15,.02f,&on,&onUp,true);
+        near(on-off,.65f,.1f);
+        // The hand that shot the web pulls nothing.
+        run(false,0,15,.02f,&off,&offUp);
+        run(true,0,15,.02f,&on,&onUp);
+        near(on,off,.001f);near(onUp,offUp,.01f);
+        // A slow draw, under the deadzone, takes nothing.
+        run(false,1,30,.004f,&off,&offUp);
+        run(true,1,30,.004f,&on,&onUp);
+        near(on,off,.001f);
+        auto bad=physical();bad.haulGain=-1;
+        try{Swing wrong(bad);check(false,"a negative pull gain accepted");}catch(const std::invalid_argument&){}
+    });
     test("a hand beside the web shoots its own, and a web in both hands zips once", [physical] {
         TestWorld w;Swing s(physical());auto in=aimed();in.hands[0].trigger=0;
         // The right hand 0.4 m to the side of the left one's web.

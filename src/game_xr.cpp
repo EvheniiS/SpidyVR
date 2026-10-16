@@ -119,8 +119,9 @@ struct XrConfig {
     // and a spare word.
     uint32_t screenDepth = 2, spare{};
     // Version 27 (the fork's): the swing model (SwingModel: 0 classic, 1
-    // 2.0; the launcher's SWING MODEL), and a spare word.
-    uint32_t swingModel{}, forkSpare{};
+    // 2.0; the launcher's SWING MODEL), and the two-hand pull (1: the lower
+    // hand on a web both hands hold winds it in; SwingConfig::twoHandPull).
+    uint32_t swingModel{}, twoHandPull{};
 };
 static_assert(sizeof(XrConfig) == 672);
 // Why the last frame had no gameplay (XrData::gate bits).
@@ -1011,6 +1012,7 @@ DWORD WINAPI run(void*) {
                 s.gravity = vr_settings::gravity(values.weight);
                 s.walls = !(config.options & 16384);
                 s.model = config.swingModel;
+                s.twoHandPull = config.twoHandPull;
                 sentSwingSettings = s;
                 swingSettingsSent = true;
                 // A hand-over owns the walls while it lasts; the player's own
@@ -3347,7 +3349,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyXrStart(void* input) {
         !validEyeUpscale(config.upscale) || !validMonitorRate(config.monitorRate) ||
         config.screenSize > 2 || config.screenDepth > 3 || config.spare || config.smoothTurn > 360 ||
         config.hud > 3 || config.flipSpeed < 90 ||
-        config.flipSpeed > 480 || config.swingModel > 1 || config.forkSpare || !std::isfinite(config.swingSpeed) || config.swingSpeed < 1 ||
+        config.flipSpeed > 480 || config.swingModel > 1 || config.twoHandPull > 1 || !std::isfinite(config.swingSpeed) || config.swingSpeed < 1 ||
         config.swingSpeed > 65 || (config.durationMs && config.durationMs < 2000) || config.durationMs > 25000 ||
         (config.eyeSize && !validEyeSize(config.eyeSize)) || !validRenderScale(config.renderScale) ||
         (config.eyeSize && config.renderScale != 100) || config.weight < 40 || config.weight > 300)

@@ -156,6 +156,15 @@ struct SwingConfig {
     // limit ("throw me too much", "the wind is too strong", "i want the near
     // misses"). 0: none.
     float groundClearance = 0, groundTurn = 15;
+    // Two-hand pull: on a web both hands hold, the hand that took hold of the
+    // other's web (Web::taken), above that hand or below it, drawn down the
+    // web winds it in, as the trigger's winch does: at haulGain times the
+    // hand's speed along the web past haulDeadzone (m/s), no faster than
+    // reelSpeed, and haulLength m of web at most per pull (the hand moving
+    // back up the web starts the next). The hand that shot the web does as
+    // before. false: a hand holding the slack below the other moves nothing.
+    bool twoHandPull = false;
+    float haulGain = 3, haulDeadzone = .5f, haulLength = 1.5f;
     // A dive (Input::dive) in free flight: the game's own free fall
     // (herotraversalconfig: StandardFallGravity 26 m/s^2, terminal velocity
     // 42 m/s, rising at StandardFallTermVelAccel 8 m/s per second toward
@@ -476,6 +485,7 @@ class Swing {
     // The swing model (applySwingModel) from the next step. Ropes stretched
     // by the elastic web keep their length.
     void setModel(SwingModel);
+    void allowTwoHandPull(bool allowed);
     // Whether a clear shot attaches in the air at maximum reach from now on
     // (the VR settings); off, it misses. Webs already attached
     // keep their anchors.
@@ -672,6 +682,9 @@ class Swing {
         // The slack this hand made reaching toward its web's end, which a
         // taut web keeps (SwingConfig::taut).
         float slack{};
+        // Two-hand pull (SwingConfig::twoHandPull), as the hand that took hold: how
+        // fast it winds the web in now, and how much web this pull has taken.
+        float haul{}, hauled{};
     };
     void inputs(float dt, const Input&, const WorldQueries&);
     void step(float dt, const Input&, const WorldQueries&, const World* collision);

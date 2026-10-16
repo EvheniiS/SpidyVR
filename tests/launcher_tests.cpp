@@ -230,6 +230,11 @@ int main() {
         options.triggerWebs = true;
         args = sessionArguments(options, L"r.json", L"", L"");
         check(args.size() == 8 && args[7] == L"--trigger-webs", "the web button on the trigger");
+        options = {};
+        check(!options.twoHandPull, "the two-hand pull in a new launcher");
+        options.twoHandPull = true;
+        args = sessionArguments(options, L"r.json", L"", L"");
+        check(args.size() == 8 && args[7] == L"--two-hand-pull", "the two-hand pull switched on");
         // The view turning onto a wall is no option of its own and is never passed: it turns whoever holds
         // the player there, the swing or the game's own crawl, which is the whole point of giving the crawl
         // the view (the player, October 14: "i like how it feel to walk on building and stand on their side",
