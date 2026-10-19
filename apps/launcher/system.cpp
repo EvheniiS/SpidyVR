@@ -542,6 +542,7 @@ Settings loadSettings() {
         else if (key == "air_webs") o.airWebs = number() != 0;
         else if (key == "flips") o.flips = number() != 0;
         else if (key == "trigger_webs") o.triggerWebs = number() != 0;
+        else if (key == "arcade_webs") o.arcadeWebs = number() != 0;
         else if (key == "wall_run") o.wallRun = number() != 0;
         else if (key == "swing_model") o.swingModel = std::clamp(number(), 0, 1);
         else if (key == "two_hand_pull") o.twoHandPull = number() != 0;
@@ -603,7 +604,8 @@ void saveSettings(const Settings& settings) {
     file << "game=" << narrow(settings.gameExe) << "\nxr_runtime=" << narrow(settings.runtime)
          << "\nsmall_window=" << o.smallWindow << "\nstock_monitor_view=" << o.stockMonitorView
          << "\naim_markers=" << o.aimMarkers << "\nair_webs=" << o.airWebs << "\nflips=" << o.flips
-         << "\ntrigger_webs=" << o.triggerWebs << "\nstand_on_walls=" << o.standOnWalls
+         << "\ntrigger_webs=" << o.triggerWebs << "\narcade_webs=" << o.arcadeWebs
+         << "\nstand_on_walls=" << o.standOnWalls
          << "\nwall_run=" << o.wallRun << "\nswing_model=" << o.swingModel
          << "\ntwo_hand_pull=" << o.twoHandPull
          << "\ngame_depth_of_field=" << o.gameDepthOfField

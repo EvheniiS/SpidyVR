@@ -4,10 +4,11 @@ What this fork adds on top of IlyaMez/SpidyVR, kept in one place so it can be
 offered upstream. `docs/CHANGELOG.md` stays exactly upstream's; this file is
 the fork's changelog. **Newest work first; add each new fork change here.**
 
-- **Base:** upstream `main` at `b7ef557` (Release Spidy 0.3.7), **merged**
-  into `dev` on Oct 15 (not rebased: one merge commit; `dev` before it is
-  `backup/dev-before-0.3.7`). The fork's `main` mirrors upstream. Earlier
-  syncs were rebases: 0.2.12
+- **Base:** upstream `main` at `c747c18` (Release Spidy 0.4.0), **merged**
+  into `dev` on Oct 19 (`dev` before it is `backup/dev-before-0.4.0`).
+  Upstream syncs are merges since 0.3.7: 0.3.7 (`b7ef557`, Oct 15,
+  `backup/dev-before-0.3.7`), 0.3.8 (`aed5c0c`, Oct 18), 0.4.0 (Oct 19).
+  The fork's `main` mirrors upstream. Earlier syncs were rebases: 0.2.12
   (`b1597ad`, Oct 11), 0.2.13 (`4dc4908`, Oct 11), 0.3.1 (`33af06c`, Oct 12),
   0.3.2 (`c6b3ab0`, Oct 13), 0.3.4 (`b5be0e3`, Oct 13; adds 0.3.3's Steam Frame
   controller layout and RT reflections off in VR; one conflict, the XR config
@@ -61,6 +62,7 @@ the protocol versions are renumbered against upstream at that time.
 | ~~Webs leave from the palm-side wrist shooter~~ | `7acc038` | dropped in the 0.3.7 merge: upstream's own | — |
 | ~~Aim webs along the hand's line (Aim: Hand / Controller)~~ | `7af81fb` `4718401` | dropped in the 0.3.7 merge: upstream's own, no Controller option | — |
 | Swing model 2.0 on 0.3.7's taut webs, near misses and one web in both hands | merge | Classic (2.0 opt-in) | yes, Oct 15 21:32: inertia barely different from upstream's (its taut webs fix most catches too) |
+| Swing model 2.0, dive and two-hand pull on 0.4.0's arcade webs | merge | Classic (2.0 opt-in) | no |
 | Two-hand pull: the hand that grabs your web pulls you up it | this commit | off (launcher toggle) | no |
 | Swing model 2.0 + swing ledger | `91afe65` | Classic (2.0 opt-in) | yes, Oct 11: "felt pretty good" |
 | Swing model 2.0, round 2: speed boost, momentum meter | `28740bc` | Classic (2.0 opt-in) | no |
@@ -270,21 +272,53 @@ report counts `focus_changes`.
 
 ## Protocol and settings changes (matter when merging)
 
+- **Merging 0.4.0 (Oct 19, a merge):** 13 files collided. Upstream took the
+  swing command's spare word for `asks` (bit 0: the game's own move, AirYield)
+  without a version change, where the fork had `dive`; and swing settings
+  version 6 (`noBlows`, the phone) and 7 (`arcade`), where the fork had its
+  own version 6. Now: **swing command version 5, 208 bytes** = upstream's
+  version 4 (200 bytes, `asks` kept) + `dive`, `spare`; **swing settings
+  version 8, 52 bytes** = upstream's version 7 (44 bytes, `noBlows`,
+  `arcade`) + `model`, `twoHandPull`; versions 3-7 still taken (the fork's old
+  version 6 is not: the DLLs and the runner go together). XR config stays
+  version 27, 672 bytes (upstream stayed at 23 / 664; its arcade webs are
+  option bit `0x200000`, its eye lens distances `0x80000`). `EventKind::Pass`
+  sits before 2.0's `Catch`, `JumpOff`. The VR help line (255 characters, all
+  the message holds) says "right stick click: LB + RB (air: dive)". The
+  launcher keeps upstream's rows (Web style above Web button); Swing model and
+  Two-hand pull follow Weight. 388 core checks (upstream alone: 361), the
+  launcher's 24, all six Python protocol suites pass; `spidy_swing_bench`
+  (no arcade webs) matches the numbers noted before it: Classic level 20 m/s
+  out 15.7, chain 13.0; 2.0 reel throws 8.8 / 15.7 / 21.9 m; taut grip + A
+  spam 181 m.
+- **2.0 and the two-hand pull with arcade webs:** they compose without code
+  of their own. Arcade webs change only what a rope meets (`Swing::solid` in
+  the shot, the line checks, wrap / unwrap) and how near the street a swing
+  comes (`skimGround`: 6 m instead of 1.4); 2.0's stretch, pump, sling, reel
+  and the haul all measure to `hold(i)`, which follows whatever bends the
+  rope has, so a web that goes through a post simply has none there.
+  `skimGround` runs after 2.0's swing gravity and boost on the same velocity,
+  so the clearance holds for both models (new check: a 2.0 web passes the
+  post and stays 6 m up). Its turn of the fall is not in the swing ledger
+  (as before, with 1.4 m), so `analyze_swings.py` shows it as unexplained
+  speed. The dive has no web, so arcade webs touch it only when one catches
+  it.
 - **XR config version 27, 672 bytes.** Upstream 0.3.7 is version 23,
   664 bytes (ending `screenDepth`, `spare`). The fork appends `swingModel`
   and `twoHandPull` (0 or 1; was a spare word that had to be 0, so older
   runners still work). Option bits are upstream's
   (up to `0x100000`, no prompt help); the fork uses none.
-- **Swing command version 5, 200 bytes.** Upstream 0.3.7 is version 4,
-  200 bytes. Fork version 5 = upstream's layout with `dive` in its
+- **Swing command version 5, 208 bytes since 0.4.0** (above). Before it:
+  upstream 0.3.7 was version 4,
+  200 bytes, and fork version 5 = upstream's layout with `dive` in its
   `reserved` word (the fork's version 6, `fists[2]`, is gone with the wrist
   shooter). Versions 2-4 still work, with no dive.
-- **Swing settings version 6, 44 bytes.** Upstream 0.3.7 is version 5,
-  36 bytes (`physical`; walls now up to 4). The fork appends `model`,
-  `twoHandPull` (was `reserved`, 0).
+- **Swing settings version 8, 52 bytes since 0.4.0** (above). Before it:
+  upstream 0.3.7 was version 5, 36 bytes (`physical`; walls now up to 4),
+  and the fork's version 6 appended `model`, `twoHandPull`.
 - **Swing data version 6** (392 bytes: ledger, momentum); upstream's is
   unchanged at version 4, 272 bytes. The probes' older versions still work.
-- **launcher.ini:** `swing_model`, `two_hand_pull`. **run_game_vr.py:** `--swing-model`,
+- **launcher.ini:** `swing_model`, `two_hand_pull` (upstream's `arcade_webs` beside them). **run_game_vr.py:** `--swing-model`,
   `--two-hand-pull`.
 - New files: `apps/swing_bench.cpp`, `include/spidy/dive_toggle.hpp`,
   `docs/GAME-SWING-RESEARCH.md`, `tools/analyze_swings.py`, `tools/game_configs.py`.

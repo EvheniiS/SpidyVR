@@ -504,6 +504,9 @@ struct SessionOptions {
     int flipSpeed = 180; // degrees a second a flip turns you at full tilt of the left stick
     // The trigger shoots and holds webs, and the grip reels them in and shoots web balls; off, the other way round.
     bool triggerWebs = false;
+    // Arcade webs (WEB STYLE: ARCADE): webs go through lamp posts, signs, cars and other thin or loose
+    // things, and swings stay above the street; off, realistic webs bend round whatever comes in their way.
+    bool arcadeWebs = false;
     // The swing (SwingModel): 0 classic, as in 0.2.11; 1 2.0, an elastic web that keeps the speed of a fall it
     // catches, a swing that leaves faster than it came in, and A to jump off a swing.
     int swingModel = 0;
@@ -545,9 +548,12 @@ inline bool calibrated(const SessionOptions& options) {
 }
 
 // Arguments after the script for tools/run_game_vr.py, for an untimed session
-// that starts the game itself (or uses the one already running).
+// that starts the game itself (or uses the one already running). closeGame:
+// the player agreed to close a running game that already holds Spidy
+// (kCloseGameExit), and the session does that first.
 inline std::vector<std::wstring> sessionArguments(const SessionOptions& options, std::wstring_view report,
-                                                  std::wstring_view runtime, std::wstring_view stopEvent) {
+                                                  std::wstring_view runtime, std::wstring_view stopEvent,
+                                                  bool closeGame = false) {
     std::vector<std::wstring> args{L"--auto-launch", L"--seconds", L"0", L"--swing-speed",
                                    std::to_wstring(std::clamp(options.swingSpeed, 1, 65)), L"--output",
                                    std::wstring(report)};
@@ -563,6 +569,8 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
         args.emplace_back(L"--flips");
     if (options.triggerWebs)
         args.emplace_back(L"--trigger-webs");
+    if (options.arcadeWebs)
+        args.emplace_back(L"--arcade-webs");
     if (options.twoHandPull)
         args.emplace_back(L"--two-hand-pull");
     if (!options.wallRun)
@@ -610,6 +618,8 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
         args.emplace_back(L"--stop-event");
         args.emplace_back(stopEvent);
     }
+    if (closeGame)
+        args.emplace_back(L"--close-game");
     return args;
 }
 
@@ -654,6 +664,8 @@ inline bool headsetSettings(std::string_view line, SessionOptions& options) {
             next.flips = number != 0;
         else if (key == "trigger_webs")
             next.triggerWebs = number != 0;
+        else if (key == "arcade_webs")
+            next.arcadeWebs = number != 0;
         else if (key == "wall_run")
             next.wallRun = number != 0;
         else if (key == "swing_speed")
@@ -710,6 +722,12 @@ inline LineKind classifyLine(std::string_view line) {
 // the session does not (NEEDS_ADMINISTRATOR_EXIT in tools/vr_launcher.py): the launcher offers to start
 // again as administrator.
 inline constexpr unsigned long kNeedsAdministratorExit = 5;
+
+// The exit code of a session that found the running game already holding Spidy: VR ran in it, or another
+// build's modules are in it (it was open while Spidy was updated, or another Spidy folder started VR in
+// it). A game process takes Spidy's modules once, so the launcher offers to close the game and start VR
+// again (CLOSE_GAME_EXIT in tools/vr_launcher.py; the session then gets --close-game).
+inline constexpr unsigned long kCloseGameExit = 6;
 
 // "14.44.35211.0" style versions, compared field by field.
 inline std::array<int, 4> parseVersion(std::string_view text) {
