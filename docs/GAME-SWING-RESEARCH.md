@@ -327,3 +327,122 @@ toward the anchor (up); the game has no rebound. (4) `swingFall` 1.25 makes the 
 - Whether momentum stages step or blend; where `InputBoost` and `TruePivotFactor*` are read.
 - Whether the 0.33 s unenforced rope keeps the radial (outward) velocity or only the position overshoot.
 - Which game value maps to Spidy's "input" in VR (stick forward along travel is the literal port).
+
+## Oct 21 2026: landing, roll and the jump after it
+
+Read statically from `Spider-Man.exe` 4.630.0.0 (capstone and the reflection tables, as in the Oct 13 dig; no game run)
+and the three Oct 19-21 reports. CONF = read from code or asset; INF = inferred. RVAs are image-relative. Reflection
+descriptors: name, hash, size, count at +0x18, then arrays from +0x48 (hashes, names, kinds, ..., offsets at +0x78,
+tooltips at +0x88).
+
+### 1. Where the landing is chosen (CONF, `HeroStateFallLocal` vtable `0x38c9220` slot 26 = `0xa70950`)
+
+The air handler native_movement hooks belongs to `HeroStateFall` (vtable `0x38c9090`; `0x38c1340` is `HeroStateJump`).
+On touchdown the Fall state's local half decides, in this order:
+
+- **fall height** = `[FallLocal+0x26c]` (the height where the Fall state began) - current height;
+- **hard impact** `[FallLocal+0x311]` (the stop-dead "superhero" landing, land type `0x31097f85`):
+  - diving (`+0x30c`) and `Fall+0x494`: dive time `+0x304` >= `DiveImpactSetup.DiveImpactTime`
+    (`HeroTraversalConfig.DiveImpact`, +0x17a8; tooltip "Amount of time to be diving where you will hard-impact";
+    unset in `herotraversalconfigsunsetoverdrive.config`, compiled default not found); otherwise
+  - `HeroTraversalTracker[+0x150] == 2` and `Fall+0x494` and **more than 6 s in the Fall state** (`0x20dc660` = now -
+    `[state+0xd8]`; the 6.0 is at `0x383479c`). What tracker mode 2 and `+0x494` mean is INF (a traversal context,
+    and a "fall loop running" flag set in the Fall anim update `0xa6f2f0`).
+- **move stick** (`0xb7e920`, the player's move input with deadzones 0.12 / 0.02; INF that it is the left stick):
+  magnitude >= **0.04**, and its direction dotted with the hero's forward > 0.
+- Then: if the fall anim is `Fall+0x47c == 0xa261b622` (set by e.g. the vehicle takedown) -> **`HeroStateRollLand`**;
+  else if the stick is forward and there is no hard impact -> **`HeroStateJumpLand`** (the moving landing; its event
+  carries the fall height, `+0x1f0` and the horizontal speed over the ground); else -> **`HeroStateJumpLandIdle`** (the
+  stand-still landing; land type `0x31097f85` with a hard impact, `0x41553f1f` in tracker mode 2, else 0).
+
+So the game never looks at fall *speed* here, and no speed threshold decides whether momentum is kept: **a moving
+landing needs the stick held toward where the hero faces and a Fall state younger than 6 s.**
+
+### 2. Which animation (CONF, `HeroFlavorAnimConfig` = `SharedHeroConfig.FlavorAnim` +0x978)
+
+| Field (offset) | Tooltip | Asset `heroconfigshared.config` |
+|---|---|---|
+| `JumpLandHeightRangeShort` (+0x18) | "If falling further than this, play a roll land" | **5 m** |
+| `JumpLandHorzSpeedLong` (+0x1c) | "If falling faster than this horizontally, play a roll land" | unset (default not found) |
+
+`HeroStateJumpLand` Enter (`0xa83e10`, slot 11) sets anim variable `0x7e41973b` to roll (`0x3b482ae0`) when the fall height
+is over 5 or the horizontal speed is over `JumpLandHorzSpeedLong`, unless a component check (`0x9a6a10`) vetoes it.
+`JumpLandIdle` Enter (`0xaed470`) uses the same 5 m for its long variant. `FallHeightRangeShort/Mid/Long` (10/15/20) and
+`JumpLandHeightRangeLong` in the asset are **dead** (they are not fields of the type).
+
+### 3. The roll and the jump out of it
+
+- `HeroStateRollLand` (vtable `0x38cc238`, local `0x38cc2e8`): an anim event `0x2d62526c` in the clip opens a launch window
+  (`0xa94f30` sets `+0x158`). While it is open, A is a **`kRollLandLaunch`** jump (jump type 48, `0xa94cd0`); otherwise it
+  is the generic land jump `0xa68750`. **The window is authored in the animation**, not in a config (CONF), so its timing
+  is not in the exe. Both pass **0.2 s** to the jump request (`0x3837a20`; INF: a press buffer, so a press up to 0.2 s early
+  counts).
+- `kRollLandLaunch` (`HeroJumpConfigCollection.RollLandLaunchConfig/Speed`, in the traversal config's `JumpConfigs`):
+  JumpHeight **8 m**, TimeToPeak **0.75 s** (21.3 m/s up under a 28.4 m/s^2 jump gravity), horizontal launch
+  **20 min / 32 max** m/s (`MinLaunchSpeed`/`MaxLaunchSpeed`: "Minimum/Maximum horizontal speed at launch"),
+  RunSpeedMaxMin/Max 14/16, MaxAccelSpeed 6, VelocityAccel 3-22 m/s^2 over 0.45-1 s, drag `ZipJumpDrag`.
+  `RollSpringJumpConfig` is not a field of the collection, so it is dead.
+- `HeroStateJumpLand` (the ordinary roll-out of a swing landing) runs the full list of ground actions on every update
+  (`0xa9c250`: swing, zip, jump ...; INF that A there is the normal ground or sprint jump). The speeds it hands to
+  locomotion (INF): run 3.75-5.65 and sprint 7.5-10 m/s (`heroconfigshared` Motion SpeedData), decel 15 m/s^2
+  (`AccelData.Decel`, `RunDecel`). `SprintJumpSpeed` launches at 20-30 m/s horizontal (JumpHeight 2.5). So even the game's
+  own roll bleeds a 40 m/s arrival down to sprint speed in about 2 s.
+- `HeroStateJumpLandIdle` (`0x38d2a88`, local `0x38d2b78`): the stand-still checks, including jump type `kStationary` (3)
+  with the same 0.2 s, once its animation lets go (INF; measured below).
+- Momentum on the ground (`hero_swingconfig` MomentumConfig; field names CONF): `DecayDataGround` delay 2 s,
+  `DecayDataSprint` 0.5/s after 2 s, `DecayDataStop` 2/s after 2 s; `SprintJumpData` Boost 1.5 (cap 1.5, retrigger 2 s).
+  `HeroMomentumConfig` has no `LandData`, and `FallData` has no landing bonus.
+
+### 4. What Spidy's handoff does now (code + reports)
+
+- In `game_swing.cpp` the swing drives only while `!body.grounded` (`drive = ... collidable && !body.grounded ...`).
+  The first step whose mover contact (`+0x6ee`) is 0 (supported) ends the drive (`relinquishMotion`, a disabled
+  command). Through the whole flight the game sits in its own `HeroStateFall` (now and then `Jump`), whose air velocity
+  Spidy keeps in sync. So at touchdown the game *knows* the speed (`air_velocity`, e.g. 48.5 m/s), and throws it away:
+  - the Fall state has been running for the whole swing chain (tens of seconds), so the **6 s rule makes almost every
+    landing a hard impact** (the heavy stomp);
+  - the left stick the game sees is `walk.forward/right`, which is zero in flight (the stick does flips there), so even
+    without the hard impact the game picks **JumpLandIdle** (stop) over JumpLand (roll or run).
+- The reports, with motion samples matched to swing samples **by qpc** (every landing carrying over 10 m/s): Oct 19
+  22:55 has 17 landings, Oct 21 00:27 has 6, 00:49 has 8. All three sessions agree. The touchdown step is contact 0
+  with mover flags `0x8000` (the air flags `0x10000000|0x20` and the airborne collision mode `0x10` are gone). The air
+  handler stops (`air_events` frozen: the Fall state has ended). The body stays **still for 1.03 / 1.01 / 1.13 s**
+  (median) at horizontal speed 0, then the game's locomotion (`0x108001`) or a jump (Jump state `...1340`) starts.
+  Median game speed in the next second is **0** in every session. The 3 landings that kept over 10 m/s came from the
+  game's Jump state (under 6 s in the state).
+- **Correction to analyze_landings.py's Oct 19 result:** it pairs `motion_samples[i]` with `swing_samples[i]`, but
+  the two are separate 12000-entry deques appended on different conditions (Oct 19: 11972 vs 11872 entries). On Oct 19
+  the paired motion sample is 1.1-1.25 s older and still mid-swing (contact 2, flags `0x10008020`, 41 m/s). Matched by
+  qpc, Oct 19 stalls exactly like Oct 21. Pad samples (`samples`) carry no qpc, so the A timings need the same care.
+- Mover flags at `+0x750` (INF, from the samples): `0x8000` is always set; `0x10000000|0x20` while the game's air state
+  steps the mover; `0x80` is the wall flag (mod comment); `0x100000|0x1` while ground locomotion moves him. Contact: 0
+  supported, 1 sliding, 2 airborne (`1fbd460`). Contact at the hand-over decides nothing: the land chooser above does.
+
+### 5. Ways to a momentum-keeping landing
+
+1. **Let the game pick its roll (the smallest change).** (a) From about 0.2 s before the predicted touchdown to about
+   0.3 s after it, send the game a full left stick along the horizontal velocity, camera-relative the way `stepIn` does
+   in `game_xr.cpp` (`walk.forward = dot(dir, cameraAhead)`, `walk.right = dot(dir, cameraRight)`). It must also point
+   within 90 deg of the hero's facing. (b) Get around the 6 s rule: hook `0xa70950` and, around the original, present a
+   young state (save `[FallLocal+0xd8]`, set it to now - min(real airborne time, 5.9 s), restore it), or keep the game's
+   Fall young some other way. (c) Optional: put `[FallLocal+0x26c]` at the height of the last apex, so drops over 5 m
+   get the roll animation. The result is `HeroStateJumpLand` with the roll, with ground actions live at once (A = the
+   game's jump, 0.2 s buffer), and the speed handed to locomotion and bled to sprint, about 10 m/s, at about 15 m/s^2.
+   Needs: one new hook (with a signature check like native_movement's), the stick injection, and a touchdown predictor
+   (`predictNativeStep` already has the body).
+2. **Spidy owns a short ground run-out.** When arriving faster than about 10 m/s, keep driving after touchdown for about
+   0.5 s: the horizontal speed is kept and decays at the game's 15 m/s^2 toward 10 m/s (or at a gentler roll decay), with
+   the mover's own collision following the ground. Needs: a grounded drive mode in the `drive` condition, plus 1(b) in
+   any case, or the game's stomp/idle animation plays under the slide.
+3. **A within a window, done by Spidy.** An A press from 0.2 s before to about 0.5 s after touchdown launches at once,
+   without waiting for the game's jump (refused for about 1 s in the hard landing). Up = `kRollLandLaunch`'s 8 m apex at
+   Spidy's gravity (sqrt(2 g 8) = 12.5 m/s at 9.81); horizontal = the carried speed (the game clamps it to 20-32 m/s;
+   scale by sqrt(g/26) per the Oct 13 scale rule if copied). Needs the same grounded drive as 2 for the launch steps
+   (`SwingTakeoff` waits for the game's jump today).
+
+### Open questions (landing)
+
+- The defaults of `JumpLandHorzSpeedLong` and `DiveImpactTime`; what tracker mode 2 and `Fall+0x494` mean. If either is
+  false in VR, the stomp is JumpLandIdle's own animation rather than the hard impact; 1(a) is needed either way.
+- The timing of the roll launch window (anim event `0x2d62526c` in the roll-land clip; not decoded).
+- How `HeroStateJumpLand` passes the arrival speed to locomotion (assumed: the run controller with Decel 15).
