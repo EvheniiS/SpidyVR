@@ -1,30 +1,46 @@
 #include "ui.hpp"
+#include "imgui_internal.h"
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdarg>
+#include <cstdio>
+#include <cstring>
 #include <filesystem>
+#include <string_view>
 
 namespace launcher {
 namespace {
 
-// Segoe MDL2 Assets / Segoe Fluent Icons glyphs (UTF-8; the sources build with /utf-8).
-constexpr const char* kHeart = "";
-constexpr const char* kPlay = "";
-constexpr const char* kStop = "";
-constexpr const char* kFolder = "";
-constexpr const char* kRefresh = "";
-constexpr const char* kCopy = "";
-constexpr const char* kOpen = "";
-constexpr const char* kDownload = "";
+// Segoe MDL2 Assets / Segoe Fluent Icons glyphs.
+constexpr const char* kHeart = "\xEE\xAD\x92";
+constexpr const char* kPlay = "\xEE\x9D\xA8";
+constexpr const char* kStop = "\xEE\x9C\x9A";
+constexpr const char* kFolder = "\xEE\xA2\xB7";
+constexpr const char* kFolderOpen = "\xEE\xA0\xB8";
+constexpr const char* kRefresh = "\xEE\x9C\xAC";
+constexpr const char* kCopy = "\xEE\xA3\x88";
+constexpr const char* kOpen = "\xEE\xA2\xA7";
+constexpr const char* kShortcut = "\xEE\x9C\x9B";
+
+// The header and the tab bar, before DPI scaling.
+constexpr float kHeaderHeight = 94, kTabsHeight = 50;
+// The lean of the print's swipes and colour fields: tan 12 degrees.
+constexpr float kLean = 0.2126f;
 
 struct Rgb {
     int r, g, b;
 };
-constexpr Rgb kBackground{13, 15, 20}, kPanel{21, 25, 34}, kPanelHigh{30, 35, 48}, kBorder{38, 44, 59},
-    kText{233, 236, 242}, kMuted{139, 147, 167}, kFaint{90, 98, 117}, kRed{227, 38, 47}, kRedHover{242, 59, 68},
-    kBlue{59, 130, 246}, kGreen{52, 211, 153}, kAmber{251, 191, 36}, kError{248, 113, 113}, kKofi{255, 94, 91},
-    kKofiHover{255, 120, 116}, kWhite{255, 255, 255};
+// Spidy's print, the style of its videos and README, toned down for a window looked at a while: the night
+// ground and surfaces lifted from it, paper, and the plates kept small. Red is the brand and the one thing to
+// do; yellow the narrator and what needs a look; cyan what is fine; violet what is switched on; cyan and
+// magenta the misprint. The hands' blue and orange stay the headset's.
+constexpr Rgb kGround{13, 11, 28}, kSurface{23, 20, 44}, kSurfaceHigh{33, 29, 61}, kSurfaceHover{45, 39, 82},
+    kLine{52, 45, 96}, kWell{15, 13, 31}, kDots{36, 30, 78}, kDotsStrong{48, 38, 104}, kWarmDots{62, 52, 40},
+    kInk{11, 10, 20}, kPaper{247, 245, 238}, kPaperDim{185, 180, 208}, kFaint{147, 141, 181},
+    kLogText{205, 201, 222}, kViolet{59, 31, 179}, kAccent{104, 82, 232}, kAccentHover{124, 104, 240}, kRed{227, 38, 47},
+    kRedLift{255, 72, 80}, kRedDrop{120, 16, 26}, kYellow{255, 225, 77}, kCyan{18, 214, 255},
+    kMagenta{255, 46, 147}, kWhite{255, 255, 255};
 
 // A colour faded with the current style alpha, so disabled custom widgets fade too.
 ImU32 col(Rgb c, float alpha = 1) {
@@ -52,6 +68,102 @@ ImVec2 measure(ImFont* font, float size, const char* text, float wrap = 0) {
 void handCursor() {
     if (ImGui::IsItemHovered())
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+}
+
+// Capitals, as the print sets everything but plain text (ASCII letters; the rest stays).
+std::string upper(std::string_view text) {
+    std::string out(text);
+    for (char& c : out)
+        if (c >= 'a' && c <= 'z')
+            c = static_cast<char>(c - 'a' + 'A');
+    return out;
+}
+
+// Text with `spacing` em between its letters, as the print sets labels (0.05) and kickers (0.14).
+float spacedWidth(ImFont* font, float size, const char* text, float spacing) {
+    float width = 0;
+    for (const char* s = text; *s;) {
+        unsigned int c = 0;
+        const int n = ImTextCharFromUtf8(&c, s, nullptr);
+        width += font->CalcTextSizeA(size, FLT_MAX, 0, s, s + n).x + (s[n] ? spacing * size : 0);
+        s += n;
+    }
+    return width;
+}
+
+void spacedText(ImDrawList* draw, ImFont* font, float size, ImVec2 at, ImU32 color, const char* text, float spacing) {
+    for (const char* s = text; *s;) {
+        unsigned int c = 0;
+        const int n = ImTextCharFromUtf8(&c, s, nullptr);
+        draw->AddText(font, size, at, color, s, s + n);
+        at.x += font->CalcTextSizeA(size, FLT_MAX, 0, s, s + n).x + spacing * size;
+        s += n;
+    }
+}
+
+// Lettering printed twice out of register under itself: a cyan ghost to the left, a magenta one to the right.
+void misprint(ImDrawList* draw, ImFont* font, float size, ImVec2 at, ImU32 color, const char* text,
+              float spacing = 0) {
+    const float offset = std::max(1.f, std::round(size * 0.035f));
+    const auto print = [&](ImVec2 p, ImU32 c) {
+        if (spacing > 0)
+            spacedText(draw, font, size, p, c, text, spacing);
+        else
+            draw->AddText(font, size, p, c, text);
+    };
+    print(ImVec2(at.x - offset, at.y), col(kCyan));
+    print(ImVec2(at.x + offset, at.y), col(kMagenta));
+    print(at, color);
+}
+
+// Turns what was drawn from vertex `start` on by `degrees` about `center`: nothing printed sits level.
+void tilt(ImDrawList* draw, int start, ImVec2 center, float degrees) {
+    const float a = degrees * 0.01745329f, c = std::cos(a), s = std::sin(a);
+    for (int i = start; i < draw->VtxBuffer.Size; ++i) {
+        ImVec2& p = draw->VtxBuffer[i].pos;
+        const float x = p.x - center.x, y = p.y - center.y;
+        p = ImVec2(center.x + x * c - y * s, center.y + x * s + y * c);
+    }
+}
+
+// Ben-Day dots where another style would put a gradient: a staggered grid of `pitch`, each dot as large as
+// `strength` (0 to 1) says at its centre, all of them inside the box.
+template <class Strength>
+void halftone(ImDrawList* draw, ImVec2 min, ImVec2 max, float pitch, ImU32 color, Strength strength) {
+    const float largest = pitch * 0.34f;
+    int row = 0;
+    for (float y = min.y + pitch * 0.5f; y < max.y; y += pitch * 0.5f, ++row)
+        for (float x = min.x + (row % 2 ? pitch : pitch * 0.5f); x < max.x; x += pitch) {
+            const float radius = largest * std::clamp(strength(ImVec2(x, y)), 0.f, 1.f);
+            if (radius >= 0.75f && x - radius >= min.x && x + radius <= max.x && y - radius >= min.y &&
+                y + radius <= max.y)
+                draw->AddCircleFilled(ImVec2(x, y), radius, color, radius < 2.5f ? 8 : 12);
+        }
+}
+
+// A colour field that leans as the print's swipes do: its sides lean right toward the top.
+void slanted(ImDrawList* draw, ImVec2 min, ImVec2 max, ImU32 color) {
+    const float lean = (max.y - min.y) * kLean;
+    draw->AddQuadFilled(ImVec2(min.x + lean, min.y), ImVec2(max.x + lean, min.y), max, ImVec2(min.x, max.y), color);
+}
+
+// A tooltip, wrapped.
+void tip(const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, vec(kSurfaceHover));
+    ImGui::PushStyleColor(ImGuiCol_Border, vec(kFaint));
+    ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaper));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,
+                        ImVec2(ImGui::GetStyle().FramePadding.x, ImGui::GetStyle().FramePadding.y));
+    if (ImGui::BeginTooltip()) {
+        ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0], 14);
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 26);
+        ImGui::TextUnformatted(text);
+        ImGui::PopTextWrapPos();
+        ImGui::PopFont();
+        ImGui::EndTooltip();
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
 }
 
 // The steps the game's Settings offer too (SPIDY VR, vr_settings.hpp).
@@ -85,6 +197,18 @@ constexpr const char* kFlipSpeeds[] = {"90\xC2\xB0/s",  "120\xC2\xB0/s", "150\xC
                                        "240\xC2\xB0/s", "300\xC2\xB0/s", "360\xC2\xB0/s", "480\xC2\xB0/s"};
 constexpr int kFlipSpeedValues[] = {90, 120, 150, 180, 240, 300, 360, 480};
 
+// A choice of the SPIDY VR tab as the launcher writes its own: "VERY SLOW", "20 CM", "90°/S" as "Very slow",
+// "20 cm", "90°/s".
+std::string launcherCase(std::string_view choice) {
+    std::string text(choice);
+    for (char& c : text)
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+    if (!text.empty() && text[0] >= 'a' && text[0] <= 'z')
+        text[0] = static_cast<char>(text[0] - 'a' + 'A');
+    return text;
+}
+
 } // namespace
 
 void theme(ImGuiStyle& style) {
@@ -92,51 +216,57 @@ void theme(ImGuiStyle& style) {
     style.FramePadding = ImVec2(10, 7);
     style.ItemSpacing = ImVec2(10, 10);
     style.ItemInnerSpacing = ImVec2(8, 6);
+    // Printed boxes are square: only stickers (buttons, toggles, stamps) round their corners.
     style.WindowRounding = 0;
-    style.ChildRounding = 12;
-    style.FrameRounding = 8;
-    style.PopupRounding = 10;
-    style.GrabRounding = 8;
-    style.ScrollbarRounding = 8;
+    style.ChildRounding = 0;
+    style.FrameRounding = 0;
+    style.PopupRounding = 0;
+    style.GrabRounding = 0;
+    style.ScrollbarRounding = 0;
     style.ScrollbarSize = 10;
-    style.GrabMinSize = 14;
+    style.GrabMinSize = 12;
     style.WindowBorderSize = 0;
+    style.ChildBorderSize = 1;
     style.PopupBorderSize = 1;
-    style.FrameBorderSize = 0;
+    style.FrameBorderSize = 1;
     style.DisabledAlpha = 0.45f;
     style.FontSizeBase = 15;
+    style.SeparatorTextBorderSize = 1;
     auto* c = style.Colors;
-    c[ImGuiCol_Text] = vec(kText);
+    c[ImGuiCol_Text] = vec(kPaper);
     c[ImGuiCol_TextDisabled] = vec(kFaint);
-    c[ImGuiCol_WindowBg] = vec(kBackground);
-    c[ImGuiCol_ChildBg] = vec(kPanel);
-    c[ImGuiCol_PopupBg] = vec(kPanel);
-    c[ImGuiCol_Border] = vec(kBorder);
-    c[ImGuiCol_FrameBg] = vec(kPanelHigh);
-    c[ImGuiCol_FrameBgHovered] = vec({40, 46, 62});
-    c[ImGuiCol_FrameBgActive] = vec({46, 53, 71});
-    c[ImGuiCol_Button] = vec(kPanelHigh);
-    c[ImGuiCol_ButtonHovered] = vec({42, 48, 65});
-    c[ImGuiCol_ButtonActive] = vec({50, 57, 77});
-    c[ImGuiCol_Header] = vec({42, 48, 65});
-    c[ImGuiCol_HeaderHovered] = vec({48, 55, 74});
-    c[ImGuiCol_HeaderActive] = vec({55, 63, 84});
-    c[ImGuiCol_SliderGrab] = vec(kBlue);
-    c[ImGuiCol_SliderGrabActive] = vec({96, 155, 255});
-    c[ImGuiCol_CheckMark] = vec(kBlue);
-    c[ImGuiCol_ScrollbarBg] = vec(kPanel, 0);
-    c[ImGuiCol_ScrollbarGrab] = vec({50, 57, 75});
-    c[ImGuiCol_ScrollbarGrabHovered] = vec({62, 70, 92});
-    c[ImGuiCol_ScrollbarGrabActive] = vec({74, 84, 110});
-    c[ImGuiCol_Separator] = vec(kBorder);
-    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.02f, 0.02f, 0.04f, 0.72f);
-    c[ImGuiCol_NavCursor] = vec(kBlue);
+    c[ImGuiCol_WindowBg] = vec(kGround);
+    c[ImGuiCol_ChildBg] = vec(kSurface);
+    c[ImGuiCol_PopupBg] = vec(kSurfaceHigh);
+    c[ImGuiCol_Border] = vec(kLine);
+    c[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_FrameBg] = vec(kSurfaceHigh);
+    c[ImGuiCol_FrameBgHovered] = vec(kSurfaceHover);
+    c[ImGuiCol_FrameBgActive] = vec(kSurfaceHover);
+    c[ImGuiCol_Button] = vec(kSurfaceHigh);
+    c[ImGuiCol_ButtonHovered] = vec(kSurfaceHover);
+    c[ImGuiCol_ButtonActive] = vec(kViolet);
+    c[ImGuiCol_Header] = vec(kViolet);
+    c[ImGuiCol_HeaderHovered] = vec(kSurfaceHover);
+    c[ImGuiCol_HeaderActive] = vec(kViolet);
+    c[ImGuiCol_SliderGrab] = vec(kAccent);
+    c[ImGuiCol_SliderGrabActive] = vec(kAccentHover);
+    c[ImGuiCol_CheckMark] = vec(kAccent);
+    c[ImGuiCol_ScrollbarBg] = vec(kGround, 0);
+    c[ImGuiCol_ScrollbarGrab] = vec(kSurfaceHover);
+    c[ImGuiCol_ScrollbarGrabHovered] = vec(kLine);
+    c[ImGuiCol_ScrollbarGrabActive] = vec(kViolet);
+    c[ImGuiCol_Separator] = vec(kLine);
+    c[ImGuiCol_TextSelectedBg] = vec(kViolet, 0.85f);
+    c[ImGuiCol_ModalWindowDimBg] = vec(kGround, 0.82f);
+    c[ImGuiCol_NavCursor] = vec(kAccentHover);
 }
 
-App::App(HWND window, Fonts fonts, std::string updatedFrom)
-    : window_(window), fonts_(fonts), settings_(loadSettings()), installFolder_(installFolder()),
-      updatedFrom_(std::move(updatedFrom)) {
+App::App(HWND window, Fonts fonts, Picture controls, std::string updatedFrom)
+    : window_(window), fonts_(fonts), controlsPicture_(std::move(controls)), settings_(loadSettings()),
+      installFolder_(installFolder()), updatedFrom_(std::move(updatedFrom)) {
     scanner_.start(settings_);
+    refreshProfiles();
     // A player's copy asks GitHub for a newer Spidy as it starts, unless the player turned that off.
     updater_.start(installFolder_, !installFolder_.empty() && settings_.updateCheck);
 }
@@ -184,6 +314,9 @@ void App::poll() {
     // A running game that already holds Spidy: ask once, as the session ends, whether to close it.
     if (sessionRan_ && !sessionRuns && session_.exitCode() == spidy::launcher::kCloseGameExit)
         wantCloseGame_ = true;
+    // The SPIDY VR tab may have changed its own settings in spidy_vr.ini during the session.
+    if (sessionRan_ && !sessionRuns)
+        profilesStale_ = true;
     sessionRan_ = sessionRuns;
     update_ = updater_.status();
     // The new files are in place: this launcher closes, and main.cpp starts the new one.
@@ -265,129 +398,170 @@ void App::restartElevated() {
         quit_ = true;
 }
 
+void App::copyLog() {
+    std::string all;
+    for (const auto& line : log_)
+        all += line.text + "\n";
+    ImGui::SetClipboardText(all.empty() ? startError_.c_str() : all.c_str());
+}
+
 // --- Widgets -----------------------------------------------------------------
 
 bool App::beginCard(const char* id, ImVec2 size, int childFlags) {
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, vec(kPanel));
-    ImGui::PushStyleColor(ImGuiCol_Border, vec(kBorder));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(12));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, vec(kSurface));
+    ImGui::PushStyleColor(ImGuiCol_Border, vec(kLine));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(18), S(14)));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(20), S(16)));
     const bool open = ImGui::BeginChild(id, size, ImGuiChildFlags_Borders | childFlags, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar(3);
     ImGui::PopStyleColor(2);
+    if (open) {
+        // Dots rising into its top right corner.
+        auto* draw = ImGui::GetWindowDrawList();
+        const ImVec2 min = ImGui::GetWindowPos(), max = add(min, ImGui::GetWindowSize());
+        const float reach = S(170);
+        draw->PushClipRect(min, max);
+        halftone(draw, ImVec2(max.x - reach, min.y + S(1)), ImVec2(max.x - S(1), min.y + reach), S(8), col(kDots),
+                 [&](ImVec2 p) { return 0.85f - std::hypot(max.x - p.x, p.y - min.y) / reach; });
+        draw->PopClipRect();
+    }
+    firstOption_ = true;
     return open;
 }
 
 void App::endCard() { ImGui::EndChild(); }
 
+// A card's name as the print's kicker: small spaced capitals after a red slash.
 void App::cardTitle(const char* title, float rightWidth) {
     auto* draw = ImGui::GetWindowDrawList();
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    float x = at.x;
-    const float size = S(12);
-    for (const char* c = title; *c; ++c) {
-        draw->AddText(fonts_.bold, size, ImVec2(x, at.y + S(4)), col(kMuted), c, c + 1);
-        x += measure(fonts_.bold, size, std::string(1, *c).c_str()).x + S(1.4f);
-    }
+    const float height = ImGui::GetFrameHeight(), size = S(14);
+    const float y = at.y + (height - size) * 0.5f;
+    slanted(draw, ImVec2(at.x, y + size * 0.18f), ImVec2(at.x + S(4), y + size * 0.86f), col(kRed));
+    spacedText(draw, fonts_.kicker, size, ImVec2(at.x + S(14), y), col(kPaperDim), upper(title).c_str(), 0.14f);
     // The caller may put buttons on the right of the title line.
-    ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x - rightWidth, S(22)));
+    ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x - rightWidth, height));
     if (rightWidth > 0)
         ImGui::SameLine(0, 0);
 }
 
+// A dark disc with the mark in its colour; only a fault fills it, to be seen first.
 void App::statusMark(ImDrawList* draw, ImVec2 c, Mark mark) {
-    const float r = S(10.5f);
-    const float t = static_cast<float>(ImGui::GetTime());
+    const float r = S(11), w = S(2.2f);
     switch (mark) {
     case Mark::ok:
-        draw->AddCircleFilled(c, r, col(kGreen, 0.16f));
+        draw->AddCircleFilled(c, r, col(kSurfaceHover), 24);
         draw->PathLineTo(ImVec2(c.x - r * 0.42f, c.y + r * 0.02f));
         draw->PathLineTo(ImVec2(c.x - r * 0.1f, c.y + r * 0.34f));
         draw->PathLineTo(ImVec2(c.x + r * 0.46f, c.y - r * 0.32f));
-        draw->PathStroke(col(kGreen), 0, S(2.1f));
+        draw->PathStroke(col(kCyan), 0, w);
         break;
     case Mark::error:
-        draw->AddCircleFilled(c, r, col(kError, 0.16f));
-        draw->AddLine(ImVec2(c.x - r * 0.33f, c.y - r * 0.33f), ImVec2(c.x + r * 0.33f, c.y + r * 0.33f), col(kError), S(2.1f));
-        draw->AddLine(ImVec2(c.x + r * 0.33f, c.y - r * 0.33f), ImVec2(c.x - r * 0.33f, c.y + r * 0.33f), col(kError), S(2.1f));
+        draw->AddCircleFilled(c, r, col(kRed), 24);
+        draw->AddLine(ImVec2(c.x - r * 0.36f, c.y - r * 0.36f), ImVec2(c.x + r * 0.36f, c.y + r * 0.36f), col(kWhite), w);
+        draw->AddLine(ImVec2(c.x + r * 0.36f, c.y - r * 0.36f), ImVec2(c.x - r * 0.36f, c.y + r * 0.36f), col(kWhite), w);
         break;
     case Mark::warning:
-        draw->AddCircleFilled(c, r, col(kAmber, 0.16f));
-        draw->AddLine(ImVec2(c.x, c.y - r * 0.45f), ImVec2(c.x, c.y + r * 0.12f), col(kAmber), S(2.1f));
-        draw->AddCircleFilled(ImVec2(c.x, c.y + r * 0.42f), S(1.4f), col(kAmber));
+        draw->AddCircleFilled(c, r, col(kSurfaceHover), 24);
+        draw->AddLine(ImVec2(c.x, c.y - r * 0.5f), ImVec2(c.x, c.y + r * 0.12f), col(kYellow), w);
+        draw->AddCircleFilled(ImVec2(c.x, c.y + r * 0.44f), S(1.5f), col(kYellow));
         break;
     case Mark::info:
-        draw->AddCircleFilled(c, r, col(kMuted, 0.14f));
-        draw->AddCircleFilled(ImVec2(c.x, c.y - r * 0.4f), S(1.4f), col(kMuted));
-        draw->AddLine(ImVec2(c.x, c.y - r * 0.08f), ImVec2(c.x, c.y + r * 0.45f), col(kMuted), S(2.1f));
+        draw->AddCircleFilled(c, r, col(kSurfaceHover), 24);
+        draw->AddCircleFilled(ImVec2(c.x, c.y - r * 0.42f), S(1.5f), col(kPaper));
+        draw->AddLine(ImVec2(c.x, c.y - r * 0.08f), ImVec2(c.x, c.y + r * 0.48f), col(kPaper), w);
         break;
-    case Mark::busy:
-        draw->AddCircle(c, r * 0.7f, col(kBlue, 0.2f), 0, S(2.2f));
-        draw->PathArcTo(c, r * 0.7f, t * 6.f, t * 6.f + 1.9f, 16);
-        draw->PathStroke(col(kBlue), 0, S(2.2f));
+    case Mark::busy: {
+        // Held poses, twelve a second, as the print moves: the arc steps round.
+        const float a = std::floor(static_cast<float>(ImGui::GetTime()) * 12) * 0.5235988f;
+        draw->AddCircle(c, r * 0.72f, col(kLine), 24, w);
+        draw->PathArcTo(c, r * 0.72f, a, a + 2.1f, 16);
+        draw->PathStroke(col(kCyan), 0, w);
         break;
+    }
     }
 }
 
-bool App::pillButton(const char* id, const char* icon, const char* label, ImU32 fill, ImU32 hover, ImU32 text,
-                     ImVec2 size, ImFont* font, float fontSize) {
-    font = font ? font : fonts_.semibold;
+bool App::button(const char* label, float width, Ink ink, const char* icon) {
+    const ImVec2 size(width, ImGui::GetFrameHeight());
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool clicked = ImGui::InvisibleButton(label, size);
     handCursor();
+    const bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    const bool primary = ink == Ink::primary, support = ink == Ink::support;
     auto* draw = ImGui::GetWindowDrawList();
-    const bool hovered = ImGui::IsItemHovered();
-    draw->AddRectFilled(at, add(at, size), hovered ? hover : fill, size.y * 0.5f);
-    const std::string content = fonts_.icons && icon ? std::string(icon) + "  " + label : std::string(label);
-    const ImVec2 textSize = measure(font, S(fontSize), content.c_str());
-    draw->AddText(font, S(fontSize), ImVec2(at.x + (size.x - textSize.x) * 0.5f, at.y + (size.y - textSize.y) * 0.5f),
-                  text, content.c_str());
+    // It dips while pressed.
+    const ImVec2 sink = held ? ImVec2(0, S(1)) : ImVec2(0, 0);
+    const ImVec2 min = add(at, sink), max = add(add(at, size), sink);
+    const float rounding = S(4);
+    draw->AddRectFilled(min, max, primary ? col(hovered ? kRedLift : kRed) : col(hovered ? kSurfaceHover : kSurfaceHigh),
+                        rounding);
+    if (!primary)
+        draw->AddRect(min, max, support ? col(kYellow) : col(hovered ? kFaint : kLine), rounding, 0,
+                      S(support ? 1.5f : 1));
+    const char* end = std::strstr(label, "##");
+    const std::string text = upper(end ? std::string_view(label, end - label) : std::string_view(label));
+    const float fontSize = S(15), spacing = 0.05f;
+    const float textWidth = spacedWidth(fonts_.label, fontSize, text.c_str(), spacing);
+    const float iconWidth = icon && fonts_.icons ? measure(fonts_.label, fontSize, icon).x + S(8) : 0;
+    float x = min.x + std::max(S(8), (size.x - textWidth - iconWidth) * 0.5f);
+    const float y = min.y + (size.y - fontSize) * 0.5f;
+    const ImU32 color = col(primary ? kWhite : support ? kYellow : kPaper);
+    if (iconWidth > 0) {
+        draw->AddText(fonts_.label, fontSize, ImVec2(x, y - S(1)), color, icon);
+        x += iconWidth;
+    }
+    spacedText(draw, fonts_.label, fontSize, ImVec2(x, y), color, text.c_str(), spacing);
     return clicked;
 }
 
-bool App::bigButton(const char* id, const char* icon, const char* label, ImVec2 size, bool primary, bool enabled) {
+bool App::sticker(const char* id, const char* icon, const char* label, const char* line, ImVec2 size,
+                  const Paint& paint, bool enabled) {
     const ImVec2 at = ImGui::GetCursorScreenPos();
+    const float drop = paint.drop ? std::round(std::max(S(4), size.y * 0.07f)) : 0;
     ImGui::BeginDisabled(!enabled);
-    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(size.x + drop, size.y + drop));
     ImGui::EndDisabled();
     if (enabled)
         handCursor();
-    const bool hovered = ImGui::IsItemHovered(), held = ImGui::IsItemActive();
+    const bool hovered = enabled && ImGui::IsItemHovered(), held = enabled && ImGui::IsItemActive();
     auto* draw = ImGui::GetWindowDrawList();
-    const ImVec2 end = add(at, size);
-    const float rounding = S(14);
-    if (!enabled) {
-        draw->AddRectFilled(at, end, col(kPanelHigh), rounding);
-    } else if (primary) {
-        if (hovered)
-            draw->AddRectFilled(ImVec2(at.x - S(3), at.y - S(3)), ImVec2(end.x + S(3), end.y + S(3)), col(kRed, 0.22f),
-                                rounding + S(3));
-        draw->AddRectFilled(at, end, col(held ? Rgb{196, 28, 36} : hovered ? kRedHover : kRed), rounding);
-        // A soft light along the top edge.
-        draw->AddLine(ImVec2(at.x + rounding, at.y + S(1)), ImVec2(end.x - rounding, at.y + S(1)), col(kWhite, 0.28f), S(1));
-    } else {
-        draw->AddRectFilled(at, end, col(hovered ? Rgb{44, 24, 30} : Rgb{32, 20, 26}), rounding);
-        draw->AddRect(at, end, col(kRed, hovered ? 1.f : 0.7f), rounding, 0, S(1.5f));
+    // Pressed, it sinks onto its drop, or dips.
+    const float shift = held ? std::max(drop - S(1), S(1)) : 0;
+    const ImVec2 min(at.x + shift, at.y + shift), max(at.x + size.x + shift, at.y + size.y + shift);
+    const float rounding = S(6);
+    if (drop > 0)
+        draw->AddRectFilled(ImVec2(at.x + drop, at.y + drop), ImVec2(at.x + size.x + drop, at.y + size.y + drop),
+                            enabled ? paint.drop : col(kLine), rounding);
+    draw->AddRectFilled(min, max, !enabled ? col(kSurfaceHigh) : hovered ? paint.hover : paint.fill, rounding);
+    draw->AddRect(min, max, enabled ? paint.keyline : col(kLine), rounding, 0, S(1.5f));
+    const ImU32 text = enabled ? paint.lettering : col(kFaint);
+    const std::string words = upper(label);
+    const float labelSize = line ? size.y * 0.46f : size.y * 0.5f, lineSize = size.y * 0.24f;
+    const float iconSize = labelSize * 0.62f;
+    const float iconWidth = icon && fonts_.icons ? measure(fonts_.label, iconSize, icon).x + labelSize * 0.32f : 0;
+    const float wordsWidth = measure(fonts_.display, labelSize, words.c_str()).x;
+    // The display face's capitals stand in the middle of its line, a little low: lift them.
+    const float blockHeight = labelSize * 0.78f + (line ? lineSize * 0.85f : 0);
+    const float y = min.y + (size.y - blockHeight) * 0.5f - labelSize * 0.16f;
+    float x = min.x + (size.x - wordsWidth - iconWidth) * 0.5f;
+    if (iconWidth > 0) {
+        draw->AddText(fonts_.label, iconSize, ImVec2(x, y + (labelSize - iconSize) * 0.5f), text, icon);
+        x += iconWidth;
     }
-    const ImU32 text = enabled ? col(kWhite) : col(kMuted);
-    const std::string content = fonts_.icons && icon ? std::string(icon) + "   " + label : std::string(label);
-    const ImVec2 textSize = measure(fonts_.bold, S(18), content.c_str());
-    draw->AddText(fonts_.bold, S(18), ImVec2(at.x + (size.x - textSize.x) * 0.5f, at.y + (size.y - textSize.y) * 0.5f),
-                  text, content.c_str());
-    return clicked;
-}
-
-bool App::secondaryButton(const char* label, float width) {
-    ImGui::PushFont(fonts_.semibold, 13.5f);
-    const bool clicked = ImGui::Button(label, ImVec2(width, 0));
-    ImGui::PopFont();
-    handCursor();
+    draw->AddText(fonts_.display, labelSize, ImVec2(x, y), text, words.c_str());
+    if (line) {
+        const std::string small = upper(line);
+        const float lineWidth = spacedWidth(fonts_.kicker, lineSize, small.c_str(), 0.12f);
+        spacedText(draw, fonts_.kicker, lineSize, ImVec2(min.x + (size.x - lineWidth) * 0.5f, y + labelSize * 0.84f),
+                   text, small.c_str(), 0.12f);
+    }
     return clicked;
 }
 
 bool App::toggle(const char* id, bool* value) {
-    const float h = S(22), w = S(40);
+    const float h = S(22), w = S(42);
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(w, h));
     if (clicked)
@@ -395,32 +569,107 @@ bool App::toggle(const char* id, bool* value) {
     handCursor();
     const bool hovered = ImGui::IsItemHovered();
     auto* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled(at, ImVec2(at.x + w, at.y + h),
-                        *value ? col(kBlue) : col(hovered ? Rgb{58, 66, 86} : Rgb{44, 50, 66}), h * 0.5f);
-    const float knob = *value ? at.x + w - h * 0.5f : at.x + h * 0.5f;
-    draw->AddCircleFilled(ImVec2(knob, at.y + h * 0.5f), h * 0.5f - S(3), col(kWhite), 24);
+    const ImVec2 end(at.x + w, at.y + h);
+    draw->AddRectFilled(at, end,
+                        *value ? col(hovered ? kAccentHover : kAccent) : col(hovered ? kSurfaceHover : kSurfaceHigh),
+                        h * 0.5f);
+    if (!*value)
+        draw->AddRect(at, end, col(hovered ? kFaint : kLine), h * 0.5f, 0, S(1));
+    const float knob = *value ? end.x - h * 0.5f : at.x + h * 0.5f;
+    draw->AddCircleFilled(ImVec2(knob, at.y + h * 0.5f), h * 0.5f - S(4), *value ? col(kPaper) : col(kPaperDim), 20);
     return clicked;
 }
 
+bool App::slider(const char* id, int* value, int lowest, int highest, const char* format) {
+    // ImGui's own slider takes the mouse and the keyboard, unseen.
+    const ImVec4 clear(0, 0, 0, 0);
+    for (const ImGuiCol part : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_Border,
+                                ImGuiCol_SliderGrab, ImGuiCol_SliderGrabActive, ImGuiCol_Text})
+        ImGui::PushStyleColor(part, clear);
+    const bool changed = ImGui::SliderInt(id, value, lowest, highest, format, ImGuiSliderFlags_AlwaysClamp);
+    ImGui::PopStyleColor(7);
+    handCursor();
+    const bool hovered = ImGui::IsItemHovered(), active = ImGui::IsItemActive();
+    auto* draw = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    const float share = std::clamp(static_cast<float>(*value - lowest) / static_cast<float>(highest - lowest), 0.f, 1.f);
+    const float fill = min.x + std::max(S(6), (max.x - min.x) * share);
+    draw->AddRectFilled(min, max, col(hovered || active ? kSurfaceHover : kSurfaceHigh));
+    draw->AddRectFilled(min, ImVec2(fill, max.y), col(hovered || active ? kAccentHover : kAccent));
+    draw->AddRect(min, max, col(hovered || active ? kFaint : kLine), 0, 0, S(1));
+    char text[32];
+    std::snprintf(text, sizeof(text), format, *value);
+    const float size = ImGui::GetFontSize();
+    const ImVec2 extent = measure(ImGui::GetFont(), size, text);
+    draw->AddText(ImGui::GetFont(), size,
+                  ImVec2(min.x + (max.x - min.x - extent.x) * 0.5f, min.y + (max.y - min.y - extent.y) * 0.5f),
+                  col(kPaper), text);
+    return changed;
+}
+
 bool App::link(const char* label) {
-    ImGui::PushStyleColor(ImGuiCol_Text, vec({125, 168, 255}));
+    ImGui::PushStyleColor(ImGuiCol_Text, vec(kCyan));
     ImGui::TextUnformatted(label);
     ImGui::PopStyleColor();
     const bool clicked = ImGui::IsItemClicked();
     if (ImGui::IsItemHovered()) {
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-        ImGui::GetWindowDrawList()->AddLine(ImVec2(min.x, max.y), max, col({125, 168, 255}), 1);
+        ImGui::GetWindowDrawList()->AddLine(ImVec2(min.x, max.y), max, col(kCyan), 1);
     }
     return clicked;
 }
 
+float App::captionBox(ImDrawList* draw, ImVec2 at, float width, const std::string& text, Caption paper,
+                      const std::string& emphasis) {
+    // The narrator's capitals beside a bar in the caption's colour: the print's caption box without its paper.
+    const Rgb bar = paper == Caption::alert ? kRed : paper == Caption::fact ? kPaperDim : kYellow;
+    const ImU32 accent = col(paper == Caption::alert ? kRedLift : kYellow);
+    const float size = S(16.5f), indent = S(18);
+    const float wrap = width - indent;
+    const std::string words = upper(text), loud = upper(emphasis);
+    const float wordsHeight = words.empty() ? 0 : measure(fonts_.narration, size, words.c_str(), wrap).y;
+    const float loudHeight = loud.empty() ? 0 : measure(fonts_.narration, size, loud.c_str(), wrap).y;
+    const float height = wordsHeight + loudHeight + S(4);
+    if (!draw)
+        return height;
+    draw->AddRectFilled(ImVec2(at.x, at.y + S(1)), ImVec2(at.x + S(4), at.y + height - S(1)), col(bar));
+    draw->AddText(fonts_.narration, size, ImVec2(at.x + indent, at.y + S(2)), col(kPaper), words.c_str(), nullptr, wrap);
+    if (!loud.empty())
+        draw->AddText(fonts_.narration, size, ImVec2(at.x + indent, at.y + S(2) + wordsHeight), accent, loud.c_str(),
+                      nullptr, wrap);
+    return height;
+}
+
+float App::stamp(ImDrawList* draw, ImVec2 at, const char* text, ImU32 fill, ImU32 lettering, ImU32 keyline,
+                 float size, float degrees, ImU32 dot) {
+    const std::string words = upper(text);
+    const float spacing = 0.06f, dotWidth = dot ? size * 0.72f : 0;
+    const ImVec2 pad(size * 0.6f, size * 0.24f);
+    const float width = spacedWidth(fonts_.label, size, words.c_str(), spacing) + dotWidth + pad.x * 2;
+    const ImVec2 min(at.x, at.y - size * 0.5f - pad.y), max(at.x + width, at.y + size * 0.5f + pad.y);
+    const float rounding = S(4);
+    const int start = draw->VtxBuffer.Size;
+    draw->AddRectFilled(min, max, fill, rounding);
+    draw->AddRect(min, max, keyline, rounding, 0, S(1.5f));
+    // On the beat of Spidy's videos (120 a minute): on for a beat, off for the next.
+    if (dot && std::fmod(ImGui::GetTime(), 1.0) < 0.5)
+        draw->AddCircleFilled(ImVec2(min.x + pad.x + size * 0.2f, at.y), size * 0.2f, dot, 12);
+    spacedText(draw, fonts_.label, size, ImVec2(min.x + pad.x + dotWidth, at.y - size * 0.54f), lettering,
+               words.c_str(), spacing);
+    tilt(draw, start, ImVec2((min.x + max.x) * 0.5f, at.y), degrees);
+    return width;
+}
+
+float App::wordmark(ImDrawList* draw, ImVec2 at, float size) {
+    misprint(draw, fonts_.label, size, at, col(kPaper), "SPIDY", 0.1f);
+    return spacedWidth(fonts_.label, size, "SPIDY", 0.1f);
+}
+
 // Spidy's mark: a red disc with a white web (the window icon is the same picture).
 void App::badge(ImDrawList* draw, ImVec2 c, float r) {
-    draw->AddCircleFilled(ImVec2(c.x, c.y + S(2)), r + S(2), IM_COL32(0, 0, 0, 90), 48);
     draw->AddCircleFilled(c, r, col(kRed), 48);
-    draw->AddCircle(c, r - S(0.5f), col({255, 120, 120}, 0.35f), 48, S(1));
-    const ImU32 line = col(kWhite, 0.92f);
+    const ImU32 line = col(kWhite);
     const float thickness = std::max(1.f, r * 0.055f);
     constexpr int spokes = 8;
     for (int i = 0; i < spokes; ++i) {
@@ -439,26 +688,6 @@ void App::badge(ImDrawList* draw, ImVec2 c, float r) {
         }
 }
 
-// A faint web spun from a corner of the header.
-void App::web(ImDrawList* draw, ImVec2 corner, float radius) {
-    const ImU32 line = col(kWhite, 0.055f);
-    constexpr int spokes = 7;
-    for (int i = 0; i < spokes; ++i) {
-        const float a = 1.5707963f * i / (spokes - 1);
-        draw->AddLine(corner, ImVec2(corner.x + std::cos(a) * radius, corner.y + std::sin(a) * radius), line, S(1));
-    }
-    for (int ring = 1; ring <= 6; ++ring) {
-        const float r = radius * ring / 6.5f;
-        for (int i = 0; i + 1 < spokes; ++i) {
-            const float a0 = 1.5707963f * i / (spokes - 1), a1 = 1.5707963f * (i + 1) / (spokes - 1);
-            const float mid = (a0 + a1) * 0.5f;
-            draw->AddBezierQuadratic(ImVec2(corner.x + std::cos(a0) * r, corner.y + std::sin(a0) * r),
-                                     ImVec2(corner.x + std::cos(mid) * r * 0.9f, corner.y + std::sin(mid) * r * 0.9f),
-                                     ImVec2(corner.x + std::cos(a1) * r, corner.y + std::sin(a1) * r), line, S(1), 10);
-        }
-    }
-}
-
 // --- Layout ----------------------------------------------------------------------
 
 void App::frame(float scale) {
@@ -473,11 +702,13 @@ void App::frame(float scale) {
     ImGui::PopStyleVar();
     header();
     tabs();
-    const ImVec2 origin(viewport->Pos.x + S(24), viewport->Pos.y + S(96 + 46 + 18));
-    const ImVec2 size(viewport->Size.x - S(48), viewport->Size.y - S(96 + 46 + 18 + 22));
+    const float top = kHeaderHeight + kTabsHeight + 18;
+    const ImVec2 origin(viewport->Pos.x + S(22), viewport->Pos.y + S(top));
+    const ImVec2 size(viewport->Size.x - S(44), viewport->Size.y - S(top + 22));
     if (size.x > 0 && size.y > 0) {
         switch (tab_) {
         case Tab::play: play(origin, size); break;
+        case Tab::options: options(origin, size); break;
         case Tab::controls: controls(origin, size); break;
         case Tab::about: about(origin, size); break;
         }
@@ -489,73 +720,108 @@ void App::frame(float scale) {
 void App::header() {
     auto* draw = ImGui::GetWindowDrawList();
     const ImVec2 at = ImGui::GetWindowPos();
-    const float width = ImGui::GetWindowWidth(), height = S(96);
-    draw->AddRectFilledMultiColor(at, ImVec2(at.x + width, at.y + height), col({46, 13, 21}), col(kBackground),
-                                  col(kBackground), col({30, 11, 17}));
-    web(draw, at, S(260));
+    const float width = ImGui::GetWindowWidth(), height = S(kHeaderHeight);
+    // Faint dots rising into the top right corner, as on the cards.
+    const ImVec2 corner(at.x + width, at.y);
+    const float reach = S(300);
+    halftone(draw, ImVec2(corner.x - reach * 1.8f, at.y), ImVec2(corner.x, at.y + height), S(9), col(kDotsStrong),
+             [&](ImVec2 p) { return 0.9f - std::hypot((corner.x - p.x) / 1.8f, p.y - corner.y) / reach; });
+    // Spidy's disc and its name in the misprint.
     const ImVec2 center(at.x + S(24 + 27), at.y + height * 0.5f);
     badge(draw, center, S(27));
-    const float x = center.x + S(27 + 16);
-    draw->AddText(fonts_.title, S(34), ImVec2(x, at.y + S(13)), col(kText), "SPIDY");
-    const float titleWidth = measure(fonts_.title, S(34), "SPIDY").x;
-    const ImVec2 tag(x + titleWidth + S(10), at.y + S(26));
-    const ImVec2 tagSize = measure(fonts_.bold, S(11.5f), "VR");
-    draw->AddRect(tag, ImVec2(tag.x + tagSize.x + S(14), tag.y + S(20)), col(kRed), S(6), 0, S(1.5f));
-    draw->AddText(fonts_.bold, S(11.5f), ImVec2(tag.x + S(7), tag.y + (S(20) - tagSize.y) * 0.5f), col({255, 120, 120}), "VR");
-    const char* subtitle = "VR mod for Marvel's Spider-Man Remastered";
-    const float lineY = at.y + S(58);
-    draw->AddText(fonts_.body, S(14.5f), ImVec2(x, lineY), col(kMuted), subtitle);
-    float bylineX = x + measure(fonts_.body, S(14.5f), subtitle).x;
-    draw->AddText(fonts_.body, S(14.5f), ImVec2(bylineX, lineY), col(kFaint), "   \xC2\xB7   by ");
-    bylineX += measure(fonts_.body, S(14.5f), "   \xC2\xB7   by ").x;
-    draw->AddText(fonts_.semibold, S(14.5f), ImVec2(bylineX, lineY), col(kText), kAuthor);
+    const float x = center.x + S(27 + 18);
+    const float nameSize = S(46);
+    const float nameWidth = wordmark(draw, ImVec2(x, at.y + S(9)), nameSize);
+    // The release as an issue, and its price (the corner box of Spidy's videos).
+    {
+        const std::string number = format("NO. %s", kVersion);
+        const float size = S(15.5f), spacing = 0.05f;
+        const ImVec2 pad(S(9), S(4));
+        const float numberWidth = spacedWidth(fonts_.label, size, number.c_str(), spacing) + pad.x * 2;
+        const float freeWidth = spacedWidth(fonts_.label, size, "FREE", spacing) + pad.x * 2;
+        const ImVec2 min(x + nameWidth + S(18), at.y + S(25));
+        const ImVec2 max(min.x + numberWidth + freeWidth, min.y + size + pad.y * 2);
+        const int start = draw->VtxBuffer.Size;
+        draw->AddRectFilled(min, ImVec2(min.x + numberWidth, max.y), col(kPaper));
+        draw->AddRectFilled(ImVec2(min.x + numberWidth, min.y), max, col(kYellow));
+        draw->AddLine(ImVec2(min.x + numberWidth, min.y), ImVec2(min.x + numberWidth, max.y), col(kInk), S(1.5f));
+        draw->AddRect(min, max, col(kInk), 0, 0, S(2));
+        spacedText(draw, fonts_.label, size, ImVec2(min.x + pad.x, min.y + pad.y - S(1)), col(kInk), number.c_str(),
+                   spacing);
+        spacedText(draw, fonts_.label, size, ImVec2(min.x + numberWidth + pad.x, min.y + pad.y - S(1)), col(kInk),
+                   "FREE", spacing);
+        tilt(draw, start, ImVec2((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f), -2);
+    }
+    const float kicker = S(13);
+    const char* what = "VR MOD FOR MARVEL'S SPIDER-MAN REMASTERED";
+    const ImVec2 line(x + S(2), at.y + S(61));
+    spacedText(draw, fonts_.kicker, kicker, line, col(kPaperDim), what, 0.1f);
+    const std::string by = "  \xC2\xB7  BY " + upper(kAuthor);
+    spacedText(draw, fonts_.kicker, kicker, ImVec2(line.x + spacedWidth(fonts_.kicker, kicker, what, 0.1f), line.y),
+               col(kPaper), by.c_str(), 0.1f);
 
-    const ImVec2 buttonSize(S(196), S(40));
-    ImGui::SetCursorScreenPos(ImVec2(at.x + width - S(24) - buttonSize.x, at.y + (height - buttonSize.y) * 0.5f));
-    if (pillButton("##kofi", kHeart, "Support on Ko-fi", col(kKofi), col(kKofiHover), col(kWhite), buttonSize))
+    // Where players meet, quietly, and the tip jar in yellow: the README's buttons, as wide as their words.
+    const float buttonHeight = S(50);
+    const auto stickerWidth = [&](const char* label, const char* icon) {
+        const float labelSize = buttonHeight * 0.46f, iconSize = labelSize * 0.62f;
+        const float iconWidth = icon && fonts_.icons ? measure(fonts_.label, iconSize, icon).x + labelSize * 0.32f : 0;
+        return std::max(S(178), measure(fonts_.display, labelSize, upper(label).c_str()).x + iconWidth + S(36));
+    };
+    const float kofiWidth = stickerWidth("Buy me a coffee", kHeart);
+    float buttonX = at.x + width - S(26) - kofiWidth;
+    const float buttonY = at.y + (height - buttonHeight) * 0.5f;
+    ImGui::SetCursorScreenPos(ImVec2(buttonX, buttonY));
+    if (sticker("##kofi", kHeart, "Buy me a coffee", "on Ko-fi", ImVec2(kofiWidth, buttonHeight),
+                {col(kSurfaceHigh), col(kSurfaceHover), col(kYellow), col(kYellow), 0}))
         openUrl(kKofiUrl);
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("Spidy is free. If you enjoy it, a tip helps pay for its development.");
+        tip("Spidy is free; the AI tokens it is made with are not. A coffee on Ko-fi pays for its updates and the "
+            "next full VR conversion.");
+    const float discordWidth = stickerWidth("Join the Discord", nullptr);
+    buttonX -= discordWidth + S(14);
+    ImGui::SetCursorScreenPos(ImVec2(buttonX, buttonY));
+    if (sticker("##discord", nullptr, "Join the Discord", "News \xC2\xB7 help \xC2\xB7 clips",
+                ImVec2(discordWidth, buttonHeight), {col(kSurfaceHigh), col(kSurfaceHover), col(kPaper), col(kLine), 0}))
+        openUrl(kDiscordUrl);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        tip("Where the players are: release news first, help when something goes wrong, and clips.");
 }
 
 void App::tabs() {
     auto* draw = ImGui::GetWindowDrawList();
     const ImVec2 window = ImGui::GetWindowPos();
-    const float width = ImGui::GetWindowWidth(), y = window.y + S(96), height = S(46);
-    draw->AddLine(ImVec2(window.x, y + height), ImVec2(window.x + width, y + height), col(kBorder), 1);
-    float x = window.x + S(16);
-    const std::pair<Tab, const char*> items[] = {{Tab::play, "Play"}, {Tab::controls, "Controls"}, {Tab::about, "About"}};
+    const float width = ImGui::GetWindowWidth(), y = window.y + S(kHeaderHeight), height = S(kTabsHeight);
+    draw->AddLine(ImVec2(window.x, y + height - 1), ImVec2(window.x + width, y + height - 1), col(kLine), 1);
+    float x = window.x + S(12);
+    const std::pair<Tab, const char*> items[] = {
+        {Tab::play, "Play"}, {Tab::options, "Options"}, {Tab::controls, "Controls"}, {Tab::about, "About"}};
+    const float size = S(19), spacing = 0.06f;
     for (const auto& [tab, label] : items) {
-        const ImVec2 size = measure(fonts_.semibold, S(15), label);
-        const float itemWidth = size.x + S(24);
+        const std::string text = upper(label);
+        const float itemWidth = spacedWidth(fonts_.label, size, text.c_str(), spacing) + S(40);
         ImGui::SetCursorScreenPos(ImVec2(x, y));
         if (ImGui::InvisibleButton(label, ImVec2(itemWidth, height)))
             tab_ = tab;
         handCursor();
         const bool active = tab_ == tab, hovered = ImGui::IsItemHovered();
-        draw->AddText(fonts_.semibold, S(15), ImVec2(x + S(12), y + (height - size.y) * 0.5f),
-                      col(active || hovered ? kText : kMuted), label);
+        // The tab you are on is underlined with a red swipe.
         if (active)
-            draw->AddRectFilled(ImVec2(x + S(10), y + height - S(3)), ImVec2(x + itemWidth - S(10), y + height), col(kRed),
-                                S(2));
-        x += itemWidth + S(4);
+            slanted(draw, ImVec2(x + S(16), y + height - S(10)), ImVec2(x + itemWidth - S(20), y + height - S(6)),
+                    col(kRed));
+        spacedText(draw, fonts_.label, size, ImVec2(x + S(18), y + (height - size) * 0.5f - S(3)),
+                   col(active || hovered ? kPaper : kPaperDim), text.c_str(), spacing);
+        x += itemWidth;
     }
-    // Right side: whether VR runs now, and the version.
-    const std::string version = format("v%s", kVersion);
-    const ImVec2 versionSize = measure(fonts_.body, S(13), version.c_str());
-    float right = window.x + width - S(24) - versionSize.x;
-    draw->AddText(fonts_.body, S(13), ImVec2(right, y + (height - versionSize.y) * 0.5f), col(kFaint), version.c_str());
+    // Right: VR running, as a stamp whose dot blinks on the beat.
     if (session_.running()) {
-        const char* label = session_.stopRequested() ? "Stopping VR" : "VR running";
-        const ImVec2 labelSize = measure(fonts_.semibold, S(12.5f), label);
-        const float pillWidth = labelSize.x + S(30);
-        right -= pillWidth + S(14);
-        const ImVec2 pill(right, y + (height - S(24)) * 0.5f);
-        const Rgb tint = session_.stopRequested() ? kAmber : kGreen;
-        draw->AddRectFilled(pill, ImVec2(pill.x + pillWidth, pill.y + S(24)), col(tint, 0.14f), S(12));
-        const float pulse = 0.55f + 0.45f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.f);
-        draw->AddCircleFilled(ImVec2(pill.x + S(13), pill.y + S(12)), S(3.5f), col(tint, pulse));
-        draw->AddText(fonts_.semibold, S(12.5f), ImVec2(pill.x + S(22), pill.y + (S(24) - labelSize.y) * 0.5f), col(tint), label);
+        const bool stopping = session_.stopRequested();
+        const char* label = stopping ? "Stopping VR" : "VR running";
+        const float stampSize = S(15);
+        const float stampWidth =
+            spacedWidth(fonts_.label, stampSize, upper(label).c_str(), 0.06f) + stampSize * (0.72f + 1.2f);
+        const ImU32 tint = col(stopping ? kYellow : kRedLift);
+        stamp(draw, ImVec2(window.x + width - S(28) - stampWidth, y + height * 0.5f - S(1)), label, col(kSurface),
+              tint, tint, stampSize, 0, tint);
     }
 }
 
@@ -563,51 +829,377 @@ void App::play(ImVec2 origin, ImVec2 size) {
     float top = origin.y;
     ImGui::SetCursorScreenPos(origin);
     if (const float height = updateBanner(size.x); height > 0) {
-        top += height + S(14);
+        top += height + S(18);
     } else if (!settings_.shortcutsAsked && scan_.done) {
         ImGui::SetCursorScreenPos(origin);
         shortcutBanner(size.x);
-        top += S(48) + S(14);
+        top += S(58) + S(18);
     }
-    const float gap = S(16);
-    const float rightWidth = std::clamp(size.x * 0.38f, S(350), S(440));
-    const float leftWidth = size.x - rightWidth - gap;
+    const float gap = S(20);
+    const float panelWidth = std::clamp(size.x * 0.4f, S(380), S(470));
+    const float rightWidth = size.x - panelWidth - gap;
     const float bottom = origin.y + size.y;
-    // Left: what this PC has, then the session's messages.
+    // Left: VR itself.
     ImGui::SetCursorScreenPos(ImVec2(origin.x, top));
-    ImGui::BeginGroup();
-    setupCard(leftWidth);
-    ImGui::EndGroup();
-    const float logTop = ImGui::GetItemRectMax().y + gap;
-    if (bottom - logTop > S(80)) {
-        ImGui::SetCursorScreenPos(ImVec2(origin.x, logTop));
-        logCard(ImVec2(leftWidth, bottom - logTop));
-    }
-    // Right: options, then the start button.
-    const float startHeight = S(136);
-    const float rightX = origin.x + leftWidth + gap;
+    startPanel(ImVec2(panelWidth, bottom - top));
+    // Right: this PC, then the session's messages.
+    const float rightX = origin.x + panelWidth + gap;
     ImGui::SetCursorScreenPos(ImVec2(rightX, top));
-    optionsCard(ImVec2(rightWidth, bottom - top - startHeight - gap));
-    ImGui::SetCursorScreenPos(ImVec2(rightX, bottom - startHeight));
-    startBlock(ImVec2(rightWidth, startHeight));
+    ImGui::BeginGroup();
+    setupCard(rightWidth);
+    ImGui::EndGroup();
+    const float logTop = ImGui::GetItemRectMax().y + S(16);
+    if (bottom - logTop > S(90)) {
+        ImGui::SetCursorScreenPos(ImVec2(rightX, logTop));
+        logCard(ImVec2(rightWidth, bottom - logTop));
+    }
+}
+
+void App::startPanel(ImVec2 size) {
+    const bool running = session_.running();
+    const auto reasons = blockers();
+    const auto seen = [&](const char* text) {
+        return std::any_of(log_.begin(), log_.end(),
+                           [&](const LogLine& l) { return l.text.find(text) != std::string::npos; });
+    };
+    // How far the session got, on show after it ended too: 1 the headset, 2 the game, 3 in VR.
+    const int reached = seen("Rendering ") || seen("Render memory:") ? 3
+                        : seen("Starting Spider-Man") || seen("Using the running game") || seen("Closing Spider-Man")
+                            ? 2
+                            : 1;
+    enum class Step { pending, active, done, failed };
+    Step steps[3] = {Step::pending, Step::pending, Step::pending};
+    const auto progress = [&](Step state) {
+        for (int i = 0; i < 3; ++i)
+            steps[i] = i + 1 < reached ? Step::done : i + 1 == reached ? state : Step::pending;
+    };
+    // What is happening: a headline, the narrator's line (and a second, yellow one), and the details.
+    std::string headline, narration, aside, detail;
+    Rgb tint = kPaper;
+    Caption paper = Caption::narrator;
+    bool offerAdministrator = false, offerCloseGame = false, offerHelp = false, offerCoffee = false;
+    if (running) {
+        progress(Step::active);
+        const auto elapsed = static_cast<int>(
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - session_.started()).count());
+        if (session_.stopRequested()) {
+            headline = "Stopping VR";
+            narration = "Spidy puts the game back. And saves the session report.";
+            tint = kYellow;
+        } else if (reached == 3) {
+            headline = format("In VR  \xC2\xB7  %d:%02d", elapsed / 60, elapsed % 60);
+            narration = "Keep the game window in front. Behind other windows the game pauses.";
+            tint = kCyan;
+        } else if (seen("Starting Spider-Man") || seen("Using the running game")) {
+            headline = seen("Using the running game") ? "Attaching to the game" : "Starting the game";
+            narration = "Its menus show on a screen in the headset. Pick your save with the controllers.";
+        } else if (seen("Closing Spider-Man")) {
+            headline = "Closing the game";
+            narration = "The game saves as it quits. Then Spidy starts it again.";
+        } else {
+            headline = "Starting VR";
+            narration = "Put the headset on. Keep it connected.";
+        }
+    } else if (auto code = session_.exitCode()) {
+        std::string error;
+        for (auto it = log_.rbegin(); it != log_.rend() && error.empty(); ++it)
+            if (it->kind == LineKind::error)
+                error = it->text;
+        if (error.rfind("Spidy VR unavailable: ", 0) == 0)
+            error = error.substr(22);
+        if (*code == 0) {
+            progress(Step::done);
+            headline = "Session ended";
+            narration = "Its report is in the reports folder.";
+            // After a session that got into VR, the tip jar.
+            if (reached == 3) {
+                aside = "Had fun? Buy me a coffee: it pays for the next update.";
+                offerCoffee = true;
+            }
+        } else if (*code == 130) {
+            progress(Step::pending);
+            headline = "VR start cancelled";
+            narration = "Press START VR when you are ready.";
+            tint = kPaperDim;
+        } else if (*code == spidy::launcher::kNeedsAdministratorExit) {
+            progress(Step::failed);
+            headline = "Needs administrator rights";
+            narration = "Steam or the game runs as administrator. So Spidy has to as well.";
+            paper = Caption::alert;
+            detail = administratorError_;
+            offerAdministrator = true;
+        } else if (*code == spidy::launcher::kCloseGameExit) {
+            progress(Step::failed);
+            headline = "Close the game first";
+            narration = "Spidy can close the game for you, then start it and VR again.";
+            detail = error;
+            offerCloseGame = true;
+        } else {
+            progress(Step::failed);
+            headline = *code == 2 ? "VR could not start" : format("VR stopped (code %lu)", *code);
+            narration = "The log says why. Copy it and ask on the Discord.";
+            paper = Caption::alert;
+            detail = error;
+            offerHelp = true;
+        }
+    } else if (!startError_.empty()) {
+        headline = "VR could not start";
+        narration = "Copy what went wrong and ask on the Discord.";
+        paper = Caption::alert;
+        detail = startError_;
+        offerHelp = true;
+    } else if (!reasons.empty()) {
+        // Checks still running are no fault: they only make VR wait.
+        const bool waiting = std::all_of(reasons.begin(), reasons.end(),
+                                         [](const std::string& r) { return r.rfind("Checking", 0) == 0; });
+        headline = waiting ? "Checking this PC" : "Not ready yet";
+        narration = waiting ? "Spidy looks for the game, your VR runtime and its own files."
+                            : "Fix what This PC marks in red. Then press START VR.";
+        if (!waiting)
+            for (const auto& r : reasons)
+                detail += (detail.empty() ? "" : " ") + r;
+        tint = waiting ? kPaper : kYellow;
+    } else {
+        headline = "Ready";
+        narration = "Connect your headset. Then press START VR.";
+    }
+
+    // A card as the others are, a little lighter.
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, vec(kSurface));
+    ImGui::PushStyleColor(ImGuiCol_Border, vec(kLine));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 1);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(22), S(20)));
+    const bool open = ImGui::BeginChild("##start", size, ImGuiChildFlags_Borders,
+                                        ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar(3);
+    ImGui::PopStyleColor(2);
+    if (!open) {
+        ImGui::EndChild();
+        return;
+    }
+    auto* draw = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetWindowPos(), max = add(min, ImGui::GetWindowSize());
+    const float padX = S(22), padY = S(20);
+    // Words and buttons in front; the dots go behind them once the steps' place is known.
+    draw->ChannelsSplit(2);
+    draw->ChannelsSetCurrent(1);
+    const float left = min.x + padX, innerWidth = max.x - min.x - padX * 2;
+    float y = min.y + padY - S(6);
+    // The headline, as large as fits.
+    const std::string head = upper(headline);
+    float headSize = S(56);
+    while (headSize > S(26) && measure(fonts_.display, headSize, head.c_str()).x > innerWidth)
+        headSize -= S(1);
+    // Misprinted in white; a coloured headline is plain, as the misprint's ghosts shimmer on colour.
+    if (tint.r == kPaper.r && tint.g == kPaper.g && tint.b == kPaper.b)
+        misprint(draw, fonts_.display, headSize, ImVec2(left, y), col(tint), head.c_str());
+    else
+        draw->AddText(fonts_.display, headSize, ImVec2(left, y), col(tint), head.c_str());
+    y += headSize * 0.92f + S(8);
+    y += captionBox(draw, ImVec2(left, y), innerWidth - S(8), narration, paper, aside) + S(18);
+    // The same for a game that already holds Spidy, after "Not now" (while nothing else keeps VR from
+    // starting); and a stuck stop: after 20 s, the offer to end the session's process.
+    offerCloseGame = offerCloseGame && reasons.empty();
+    const bool offerForceStop = running && session_.stopRequested() &&
+                                std::chrono::steady_clock::now() - session_.stopRequestedAt() > std::chrono::seconds(20);
+    const bool offers = offerAdministrator || offerCloseGame || offerHelp || offerForceStop || offerCoffee;
+
+    // At the bottom: which options VR starts with, and START VR over it. Between it and the caption: the details,
+    // what can be done about it, then the session's three steps.
+    const float lineHeight = S(20);
+    const float lineY = max.y - padY - lineHeight;
+    const float buttonHeight = S(70);
+    const float buttonY = lineY - S(16) - buttonHeight;
+    struct StepWords {
+        const char* title;
+        const char* text;
+    };
+    static constexpr StepWords words[] = {
+        {"Headset", "Put it on and connect it to this PC. Quest 3: open Virtual Desktop and connect."},
+        {"Game", "Spidy starts it. Its intro and menus show on a screen in the headset."},
+        {"Play", "Pick your save with the controllers. VR takes over as soon as you play."},
+    };
+    const float badgeSize = S(26), titleSize = S(17), textSize = S(14);
+    const float textX = left + badgeSize + S(14), textWidth = innerWidth - badgeSize - S(14);
+    float heights[3], full = S(14) * 2;
+    for (int i = 0; i < 3; ++i) {
+        heights[i] = std::max(badgeSize, titleSize + S(2) + measure(fonts_.body, textSize, words[i].text, textWidth).y);
+        full += heights[i];
+    }
+    // The details in as many whole lines as there is room for (up to five before the steps give way): first the
+    // steps' words go, then the steps, as what went wrong may show nowhere else in a short window.
+    const float offersHeight = offers ? ImGui::GetFrameHeight() + S(18) : 0;
+    const float room = buttonY - S(24) - y - offersHeight, compact = badgeSize * 3 + S(10) * 2;
+    const float detailSize = S(14.5f);
+    const float detailFull = detail.empty() ? 0 : measure(fonts_.body, detailSize, detail.c_str(), innerWidth).y + S(16);
+    const float detailNeed = std::min(detailFull, detailSize * 5 + S(16));
+    const bool spoken = full + detailNeed <= room, shown = spoken || compact + detailNeed <= room;
+    const float stepsHeight = spoken ? full : shown ? compact : 0;
+    const float lines = std::floor((std::min(detailFull, room - stepsHeight) - S(16)) / detailSize);
+    if (lines > 0) {
+        draw->PushClipRect(ImVec2(left, y), ImVec2(left + innerWidth, y + lines * detailSize), true);
+        draw->AddText(fonts_.body, detailSize, ImVec2(left, y), col(kPaper), detail.c_str(), nullptr, innerWidth);
+        draw->PopClipRect();
+    }
+    if (lines > 0)
+        y += lines * detailSize + S(16);
+    // What can be done about it.
+    if (offers) {
+        ImGui::SetCursorScreenPos(ImVec2(left, y));
+        bool first = true;
+        const auto offer = [&](const char* label, Ink ink, const char* icon) {
+            if (!first)
+                ImGui::SameLine(0, S(10));
+            first = false;
+            const float iconWidth = icon && fonts_.icons ? measure(fonts_.label, S(15), icon).x + S(8) : 0;
+            return button(label, spacedWidth(fonts_.label, S(15), upper(label).c_str(), 0.05f) + iconWidth + S(30),
+                          ink, icon);
+        };
+        if (offerAdministrator) {
+            if (offer("Restart as administrator", Ink::primary, nullptr))
+                restartElevated();
+            if (ImGui::IsItemHovered())
+                tip("Windows asks you to allow it. Spidy then opens again; close the game and press START VR.");
+        }
+        if (offerCloseGame) {
+            if (offer("Close the game and start VR", Ink::primary, nullptr))
+                start(true);
+            if (ImGui::IsItemHovered())
+                tip("Spidy closes the game as its close button does (it saves as it quits), then starts it and VR "
+                    "again.");
+        }
+        if (offerHelp) {
+            if (offer("Copy the log", Ink::plain, nullptr))
+                copyLog();
+            if (offer("Ask on the Discord", Ink::plain, nullptr))
+                openUrl(kDiscordUrl);
+        }
+        if (offerForceStop) {
+            if (offer("Force stop", Ink::plain, nullptr))
+                session_.forceStop();
+            if (ImGui::IsItemHovered())
+                tip("Ends the launcher's session at once. Restart the game before the next VR session.");
+        }
+        if (offerCoffee && offer("Buy me a coffee", Ink::support, kHeart))
+            openUrl(kKofiUrl);
+        y += offersHeight;
+    }
+    float stepY = y;
+    for (int i = 0; i < (shown ? 3 : 0); ++i) {
+        const Step state = steps[i];
+        const float height = spoken ? heights[i] : badgeSize, gap = spoken ? S(14) : S(10);
+        const ImVec2 b(left, stepY), bEnd(left + badgeSize, stepY + badgeSize);
+        const ImVec2 c((b.x + bEnd.x) * 0.5f, (b.y + bEnd.y) * 0.5f);
+        // The thread down to the next step.
+        if (i < 2)
+            draw->AddLine(ImVec2(c.x, bEnd.y), ImVec2(c.x, stepY + height + gap),
+                          col(state == Step::done ? kCyan : kLine), S(2));
+        // A square in the step's colour: drawn round what is to come, filled only for a fault.
+        const Rgb edge = state == Step::done     ? kCyan
+                         : state == Step::active ? kYellow
+                         : state == Step::failed ? kRed
+                                                 : kLine;
+        draw->AddRectFilled(b, bEnd, col(state == Step::failed ? kRed : kSurfaceHigh));
+        draw->AddRect(b, bEnd, col(edge), 0, 0, S(2));
+        const float r = badgeSize * 0.5f, w = S(2.4f);
+        if (state == Step::done) {
+            draw->PathLineTo(ImVec2(c.x - r * 0.42f, c.y + r * 0.02f));
+            draw->PathLineTo(ImVec2(c.x - r * 0.1f, c.y + r * 0.34f));
+            draw->PathLineTo(ImVec2(c.x + r * 0.46f, c.y - r * 0.32f));
+            draw->PathStroke(col(kCyan), 0, w);
+        } else if (state == Step::failed) {
+            draw->AddLine(ImVec2(c.x - r * 0.34f, c.y - r * 0.34f), ImVec2(c.x + r * 0.34f, c.y + r * 0.34f),
+                          col(kWhite), w);
+            draw->AddLine(ImVec2(c.x + r * 0.34f, c.y - r * 0.34f), ImVec2(c.x - r * 0.34f, c.y + r * 0.34f),
+                          col(kWhite), w);
+        } else {
+            const char number[2] = {static_cast<char>('1' + i), 0};
+            const float numberSize = S(17);
+            const ImVec2 numberExtent = measure(fonts_.label, numberSize, number);
+            draw->AddText(fonts_.label, numberSize, ImVec2(c.x - numberExtent.x * 0.5f, c.y - numberSize * 0.54f),
+                          col(state == Step::active ? kYellow : kPaperDim), number);
+        }
+        const ImU32 titleColor = col(state == Step::pending ? kPaperDim : state == Step::active ? kYellow : kPaper);
+        const float titleY = spoken ? stepY - S(2) : c.y - titleSize * 0.54f;
+        spacedText(draw, fonts_.label, titleSize, ImVec2(textX, titleY), titleColor, upper(words[i].title).c_str(),
+                   0.06f);
+        if (spoken)
+            draw->AddText(fonts_.body, textSize, ImVec2(textX, stepY + titleSize + S(1)), col(kPaperDim),
+                          words[i].text, nullptr, textWidth);
+        stepY += height + gap;
+    }
+    const float stepsBottom = stepY;
+
+    // START VR, the one red thing, on a dark red drop; STOP VR keylined in red.
+    ImGui::SetCursorScreenPos(ImVec2(left, buttonY));
+    const float stickerDrop = std::round(std::max(S(4), buttonHeight * 0.07f));
+    const ImVec2 buttonSize(innerWidth - stickerDrop, buttonHeight);
+    const Paint stop{col(kSurfaceHigh), col(kSurfaceHover), col(kPaper), col(kRedLift), 0};
+    if (!running) {
+        if (sticker("##start", kPlay, "Start VR", nullptr, buttonSize,
+                    {col(kRed), col(kRedLift), col(kWhite), col(kRedDrop), col(kRedDrop)}, reasons.empty()))
+            start();
+        if (!reasons.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            std::string why;
+            for (const auto& r : reasons)
+                why += (why.empty() ? "" : "\n") + r;
+            tip(why.c_str());
+        }
+    } else if (!session_.stopRequested()) {
+        if (sticker("##stop", kStop, "Stop VR", nullptr, buttonSize, stop))
+            session_.requestStop();
+    } else {
+        sticker("##stopping", nullptr, "Stopping VR", nullptr, buttonSize, stop, false);
+    }
+
+    // Which options VR starts with, and where to change them.
+    const ProfileState profile = profileState();
+    const std::string name = profile.current   ? profile.current->name
+                             : profile.changed ? profile.remembered->name + "*"
+                                               : std::string("Your own");
+    spacedText(draw, fonts_.kicker, S(13), ImVec2(left, lineY + S(3)), col(kPaperDim), "OPTIONS", 0.14f);
+    const float nameX = left + spacedWidth(fonts_.kicker, S(13), "OPTIONS", 0.14f) + S(12);
+    const float changeWidth = measure(fonts_.body, ImGui::GetFontSize(), "Change").x;
+    const float nameRoom = left + innerWidth - changeWidth - S(14) - nameX;
+    draw->PushClipRect(ImVec2(nameX, lineY), ImVec2(nameX + nameRoom, lineY + lineHeight), true);
+    draw->AddText(fonts_.semibold, S(15), ImVec2(nameX, lineY), col(kPaper), name.c_str());
+    draw->PopClipRect();
+    ImGui::SetCursorScreenPos(
+        ImVec2(nameX + std::min(nameRoom, measure(fonts_.semibold, S(15), name.c_str()).x) + S(14), lineY));
+    if (link("Change"))
+        tab_ = Tab::options;
+    // Behind it all, faint dots rising into the lower right corner: from under the steps to over the line
+    // under START VR, wider than high.
+    draw->ChannelsSetCurrent(0);
+    const ImVec2 corner(max.x, lineY - S(10));
+    const float reach = std::clamp(corner.y - stepsBottom, S(60), S(400));
+    halftone(draw, ImVec2(max.x - reach * 1.8f, corner.y - reach), ImVec2(max.x - S(2), corner.y), S(10),
+             col(kDotsStrong), [&](ImVec2 p) {
+                 return 0.95f - std::hypot((corner.x - p.x) / 1.8f, corner.y - p.y) / reach;
+             });
+    draw->ChannelsMerge();
+    ImGui::EndChild();
 }
 
 void App::shortcutBanner(float width) {
     auto* draw = ImGui::GetWindowDrawList();
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float height = S(48);
-    draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), col({24, 36, 64}), S(12));
-    draw->AddRect(at, ImVec2(at.x + width, at.y + height), col(kBlue, 0.35f), S(12));
+    const float height = S(58);
+    draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), col(kSurface));
+    draw->AddRect(at, ImVec2(at.x + width, at.y + height), col(kLine));
+    slanted(draw, ImVec2(at.x + S(20), at.y + height * 0.5f - S(9)), ImVec2(at.x + S(25), at.y + height * 0.5f + S(9)),
+            col(kYellow));
     const char* message = shortcutMessage_.empty() ? "Install Spidy on this PC: add Spidy VR to your desktop and Start menu."
                                                    : shortcutMessage_.c_str();
-    const ImVec2 textSize = measure(fonts_.semibold, S(14.5f), message);
-    draw->AddText(fonts_.semibold, S(14.5f), ImVec2(at.x + S(18), at.y + (height - textSize.y) * 0.5f), col(kText), message);
-    const float buttonWidth = S(130);
-    ImGui::SetCursorScreenPos(ImVec2(at.x + width - S(12) - buttonWidth * 2 - S(8), at.y + (height - ImGui::GetFrameHeight()) * 0.5f));
-    ImGui::PushStyleColor(ImGuiCol_Button, vec(kBlue));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec({96, 155, 255}));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, vec({45, 110, 220}));
-    if (secondaryButton("Add shortcuts", buttonWidth)) {
+    const float buttonWidth = S(150), textX = at.x + S(40);
+    const float textWidth = width - (textX - at.x) - buttonWidth * 2 - S(40);
+    const ImVec2 textSize = measure(fonts_.semibold, S(15), message, textWidth);
+    draw->AddText(fonts_.semibold, S(15), ImVec2(textX, at.y + (height - textSize.y) * 0.5f), col(kPaper), message,
+                  nullptr, textWidth);
+    ImGui::SetCursorScreenPos(
+        ImVec2(at.x + width - S(16) - buttonWidth * 2 - S(10), at.y + (height - ImGui::GetFrameHeight()) * 0.5f));
+    if (button("Add shortcuts", buttonWidth, Ink::primary)) {
         std::string error;
         if (createShortcuts(error)) {
             settings_.shortcutsAsked = true;
@@ -616,9 +1208,8 @@ void App::shortcutBanner(float width) {
             shortcutMessage_ = error;
         }
     }
-    ImGui::PopStyleColor(3);
-    ImGui::SameLine(0, S(8));
-    if (secondaryButton("Not now", buttonWidth)) {
+    ImGui::SameLine(0, S(10));
+    if (button("Not now", buttonWidth)) {
         settings_.shortcutsAsked = true;
         save();
     }
@@ -688,43 +1279,48 @@ float App::updateBanner(float width) {
         buttons.push_back({"OK", false, true, "", [&] { updatedFrom_.clear(); }});
     }
 
+    // A strip of violet, the one big colour field, with the release as a new issue.
     auto* draw = ImGui::GetWindowDrawList();
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float buttonWidth = S(112), gap = S(8);
+    const std::string issue = working ? "No. " + release->version : failed ? "Update failed" : offer ? "New issue" : "Updated";
+    const float stampSize = S(14.5f);
+    const float stampWidth = spacedWidth(fonts_.label, stampSize, upper(issue).c_str(), 0.06f) + stampSize * 1.2f;
+    const float buttonWidth = S(124), gap = S(10);
     const float buttonsWidth = buttons.empty() ? 0 : static_cast<float>(buttons.size()) * (buttonWidth + gap) - gap;
-    const float textWidth = width - S(36) - (buttons.empty() ? 0 : buttonsWidth + S(4));
-    const ImVec2 textSize = measure(fonts_.semibold, S(14.5f), message.c_str(), textWidth);
-    const float height = std::max(S(48), textSize.y + S(28));
-    draw->AddRectFilled(at, ImVec2(at.x + width, at.y + height), failed ? col({48, 36, 18}) : col({24, 36, 64}), S(12));
-    draw->AddRect(at, ImVec2(at.x + width, at.y + height), col(failed ? kAmber : kBlue, 0.35f), S(12));
-    draw->AddText(fonts_.semibold, S(14.5f), ImVec2(at.x + S(18), at.y + (height - textSize.y) * 0.5f), col(kText),
+    const float textX = at.x + S(18) + stampWidth + S(16);
+    const float textWidth = at.x + width - S(18) - (buttons.empty() ? 0 : buttonsWidth + S(18)) - textX;
+    const ImVec2 textSize = measure(fonts_.semibold, S(15), message.c_str(), textWidth);
+    const float height = std::max(S(58), textSize.y + S(30));
+    const ImVec2 end(at.x + width, at.y + height);
+    draw->AddRectFilled(at, end, col(kSurface));
+    halftone(draw, ImVec2(end.x - S(320), at.y + S(2)), ImVec2(end.x - S(2), end.y - S(2)), S(8), col(kDots),
+             [&](ImVec2 p) { return 0.9f - std::hypot(end.x - p.x, end.y - p.y) / S(320); });
+    draw->AddRect(at, end, col(kLine));
+    // The release as a new issue, stamped: red to take, yellow when it failed, cyan once it is in.
+    const Rgb tint = failed ? kYellow : offer ? kRedLift : working ? kPaperDim : kCyan;
+    stamp(draw, ImVec2(at.x + S(18), at.y + height * 0.5f), issue.c_str(), col(kSurface), col(tint), col(tint),
+          stampSize, -2);
+    draw->AddText(fonts_.semibold, S(15), ImVec2(textX, at.y + (height - textSize.y) * 0.5f), col(kPaper),
                   message.c_str(), nullptr, textWidth);
     if (state == UpdateState::downloading && update_.total) {
         const float done =
             std::clamp(static_cast<float>(static_cast<double>(update_.received) / update_.total), 0.f, 1.f);
-        const float left = at.x + S(18), right = at.x + width - S(18), y = at.y + height - S(8);
-        draw->AddRectFilled(ImVec2(left, y), ImVec2(right, y + S(3)), col(kWhite, 0.1f), S(2));
-        draw->AddRectFilled(ImVec2(left, y), ImVec2(left + (right - left) * done, y + S(3)), col(kBlue), S(2));
+        const float left = textX, right = textX + textWidth, y = end.y - S(10);
+        draw->AddRectFilled(ImVec2(left, y), ImVec2(right, y + S(4)), col(kInk));
+        draw->AddRectFilled(ImVec2(left, y), ImVec2(left + (right - left) * done, y + S(4)), col(kYellow));
     }
-    float x = at.x + width - S(12) - buttonsWidth;
-    for (const auto& button : buttons) {
+    float x = end.x - S(18) - buttonsWidth;
+    for (const auto& b : buttons) {
         ImGui::SetCursorScreenPos(ImVec2(x, at.y + (height - ImGui::GetFrameHeight()) * 0.5f));
-        ImGui::PushID(button.label);
-        if (button.primary) {
-            ImGui::PushStyleColor(ImGuiCol_Button, vec(kBlue));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec({96, 155, 255}));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, vec({45, 110, 220}));
-        }
-        ImGui::BeginDisabled(!button.enabled);
-        const bool clicked = secondaryButton(button.label, buttonWidth);
+        ImGui::PushID(b.label);
+        ImGui::BeginDisabled(!b.enabled);
+        const bool clicked = button(b.label, buttonWidth, b.primary ? Ink::primary : Ink::plain);
         ImGui::EndDisabled();
-        if (button.primary)
-            ImGui::PopStyleColor(3);
-        if (!button.tip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", button.tip.c_str());
+        if (!b.tip.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            tip(b.tip.c_str());
         ImGui::PopID();
         if (clicked)
-            button.action();
+            b.action();
         x += buttonWidth + gap;
     }
     return height;
@@ -737,13 +1333,14 @@ void App::setupRow(Mark mark, const char* title, const std::string& detail, floa
     const float width = ImGui::GetContentRegionAvail().x;
     const float textX = at.x + S(36);
     const float textWidth = width - S(36) - (actionWidth > 0 ? actionWidth + S(16) : 0);
-    const ImVec2 titleSize = measure(fonts_.semibold, S(15), title);
-    const ImVec2 detailSize = measure(fonts_.body, S(13.5f), detail.c_str(), textWidth);
-    const float height = std::max(S(50), S(8) + titleSize.y + S(1) + detailSize.y + S(9));
-    statusMark(draw, ImVec2(at.x + S(11), at.y + S(8) + titleSize.y * 0.5f), mark);
-    draw->AddText(fonts_.semibold, S(15), ImVec2(textX, at.y + S(8)), col(kText), title);
-    draw->AddText(fonts_.body, S(13.5f), ImVec2(textX, at.y + S(8) + titleSize.y + S(1)), col(kMuted), detail.c_str(),
-                  nullptr, textWidth);
+    const std::string name = upper(title);
+    const float titleSize = S(16.5f), detailSize = S(14);
+    const ImVec2 detailExtent = measure(fonts_.body, detailSize, detail.c_str(), textWidth);
+    const float height = std::max(S(54), S(10) + titleSize + S(2) + detailExtent.y + S(10));
+    statusMark(draw, ImVec2(at.x + S(11), at.y + S(10) + titleSize * 0.5f), mark);
+    spacedText(draw, fonts_.label, titleSize, ImVec2(textX, at.y + S(9)), col(kPaper), name.c_str(), 0.04f);
+    draw->AddText(fonts_.body, detailSize, ImVec2(textX, at.y + S(10) + titleSize + S(2)), col(kPaperDim),
+                  detail.c_str(), nullptr, textWidth);
     if (action) {
         ImGui::SetCursorScreenPos(ImVec2(at.x + width - actionWidth, at.y + (height - ImGui::GetFrameHeight()) * 0.5f));
         ImGui::PushID(title);
@@ -755,16 +1352,16 @@ void App::setupRow(Mark mark, const char* title, const std::string& detail, floa
     ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height));
     ImGui::Dummy(ImVec2(width, 0));
     if (!last)
-        draw->AddLine(ImVec2(textX, at.y + height - S(0.5f)), ImVec2(at.x + width, at.y + height - S(0.5f)), col(kBorder));
+        draw->AddLine(ImVec2(textX, at.y + height - S(0.5f)), ImVec2(at.x + width, at.y + height - S(0.5f)), col(kLine));
 }
 
 void App::setupCard(float width) {
     if (!beginCard("##setup", ImVec2(width, 0), ImGuiChildFlags_AutoResizeY))
         return endCard();
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), 0));
-    cardTitle("THIS PC", S(98));
+    cardTitle("This PC", S(116));
     ImGui::BeginDisabled(scanner_.busy() || session_.running());
-    if (secondaryButton(fonts_.icons ? "  Re-check" : "Re-check", S(98)))
+    if (button("Re-check", S(116), Ink::plain, kRefresh))
         rescan();
     ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0, S(4)));
@@ -811,9 +1408,9 @@ void App::setupCard(float width) {
                 break;
             }
         }
-        setupRow(mark, "Marvel's Spider-Man Remastered", detail, S(98), [&] {
+        setupRow(mark, "Marvel's Spider-Man Remastered", detail, S(116), [&] {
             ImGui::BeginDisabled(running || !scan_.done);
-            if (secondaryButton(scan_.gameExe.empty() ? "Browse..." : "Change...", S(98))) {
+            if (button(scan_.gameExe.empty() ? "Browse..." : "Change...", S(116))) {
                 if (auto chosen = browseForGame(window_, scan_.gameExe)) {
                     settings_.gameExe = *chosen;
                     save();
@@ -847,12 +1444,12 @@ void App::setupCard(float width) {
         }
         setupRow(mark, "VR runtime", detail, S(210), [&] {
             if (scan_.runtimes.empty()) {
-                if (secondaryButton("Get Virtual Desktop", S(210)))
+                if (button("Get Virtual Desktop", S(210), Ink::plain, kOpen))
                     openUrl("https://www.vrdesktop.net/");
                 return;
             }
             ImGui::BeginDisabled(running);
-            ImGui::PushFont(fonts_.semibold, 13.5f);
+            ImGui::PushFont(fonts_.semibold, 14);
             if (ImGui::BeginCombo("##runtime", automatic ? "Automatic" : chosen ? chosen->name.c_str() : "Choose...")) {
                 if (ImGui::Selectable("Automatic  (recommended)", automatic)) {
                     settings_.runtime = kAutoRuntime;
@@ -860,7 +1457,7 @@ void App::setupCard(float width) {
                     save();
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                    ImGui::SetTooltip("Each session asks the runtimes for your headset and uses the one that has it.");
+                    tip("Each session asks the runtimes for your headset and uses the one that has it.");
                 for (const auto& r : scan_.runtimes) {
                     const std::string label = r.name + (r.tested ? "  (tested)" : "") + "##" + narrow(r.manifest);
                     if (ImGui::Selectable(label.c_str(), chosen == &r)) {
@@ -869,7 +1466,7 @@ void App::setupCard(float width) {
                         save();
                     }
                     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                        ImGui::SetTooltip("%s", narrow(r.manifest).c_str());
+                        tip(narrow(r.manifest).c_str());
                 }
                 ImGui::EndCombo();
             }
@@ -898,10 +1495,10 @@ void App::setupCard(float width) {
             mark = Mark::warning;
             detail = headset_.summary();
         }
-        setupRow(mark, "Headset", detail, S(98), [&] {
+        setupRow(mark, "Headset", detail, S(116), [&] {
             ImGui::BeginDisabled(running || (!chosen && !automatic) || (automatic && scan_.python.empty()) ||
                                  state == Outcome::running || scan_.root.empty() || !scan_.missing.empty());
-            if (secondaryButton("Check", S(98)))
+            if (button("Check", S(116)))
                 headset_.start(scan_.root, automatic ? std::wstring(kAutoRuntime) : chosen->manifest, scan_.python);
             ImGui::EndDisabled();
         });
@@ -912,11 +1509,11 @@ void App::setupCard(float width) {
         const std::string detail =
             format("Visual C++ runtime %s  \xC2\xB7  Python %s", scan_.vcVersion.c_str(),
                    scan_.pythonVersion.empty() ? "found" : scan_.pythonVersion.c_str());
-        setupRow(Mark::ok, "Windows and Spidy's files", detail, S(98), [&] {
-            if (secondaryButton("Open folder", S(98)))
+        setupRow(Mark::ok, "Windows and Spidy's files", detail, S(116), [&] {
+            if (button("Open folder", S(116), Ink::plain, kFolder))
                 openPath(scan_.root);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                ImGui::SetTooltip("%s", narrow(scan_.root).c_str());
+                tip(narrow(scan_.root).c_str());
         }, true);
         ImGui::PopStyleVar();
         endCard();
@@ -944,9 +1541,9 @@ void App::setupCard(float width) {
             if (install == Outcome::error)
                 detail += " " + vcInstall_.message();
         }
-        setupRow(mark, "Visual C++ runtime", detail, offer ? S(98) : 0, offer ? std::function<void()>([&] {
+        setupRow(mark, "Visual C++ runtime", detail, offer ? S(116) : 0, offer ? std::function<void()>([&] {
             ImGui::BeginDisabled(running);
-            if (secondaryButton(scan_.vcInstalled ? "Update" : "Install", S(98)))
+            if (button(scan_.vcInstalled ? "Update" : "Install", S(116), Ink::primary))
                 vcInstall_.start();
             ImGui::EndDisabled();
         }) : std::function<void()>());
@@ -974,353 +1571,13 @@ void App::setupCard(float width) {
                          (scan_.pythonVersion.empty() ? std::string("found") : scan_.pythonVersion) + ".";
             }
         }
-        setupRow(mark, "Spidy files", detail, S(98), [&] {
-            if (secondaryButton("Open folder", S(98)))
+        setupRow(mark, "Spidy files", detail, S(116), [&] {
+            if (button("Open folder", S(116), Ink::plain, kFolder))
                 openPath(scan_.root.empty() ? std::filesystem::current_path().wstring() : scan_.root);
         }, true);
     }
     ImGui::PopStyleVar();
     endCard();
-}
-
-void App::option(const char* title, const char* help, float controlWidth, const std::function<void()>& control) {
-    auto* draw = ImGui::GetWindowDrawList();
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const float width = ImGui::GetContentRegionAvail().x;
-    const float textWidth = width - controlWidth - S(16);
-    const ImVec2 titleSize = measure(fonts_.semibold, S(14.5f), title, textWidth);
-    const ImVec2 helpSize = measure(fonts_.body, S(12.5f), help, textWidth);
-    draw->AddText(fonts_.semibold, S(14.5f), at, col(kText), title, nullptr, textWidth);
-    draw->AddText(fonts_.body, S(12.5f), ImVec2(at.x, at.y + titleSize.y + S(2)), col(kMuted), help, nullptr, textWidth);
-    const float height = std::max(titleSize.y + S(2) + helpSize.y, ImGui::GetFrameHeight());
-    ImGui::SetCursorScreenPos(ImVec2(at.x + width - controlWidth, at.y + std::max(0.f, (titleSize.y - ImGui::GetFrameHeight()) * 0.5f) - S(1)));
-    ImGui::PushID(title);
-    ImGui::PushItemWidth(controlWidth);
-    control();
-    ImGui::PopItemWidth();
-    ImGui::PopID();
-    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height + S(13)));
-    ImGui::Dummy(ImVec2(width, 0));
-}
-
-void App::optionsCard(ImVec2 size) {
-    if (!beginCard("##options", size)) {
-        endCard();
-        return;
-    }
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), 0));
-    cardTitle("OPTIONS");
-    ImGui::Dummy(ImVec2(0, S(6)));
-    ImGui::BeginChild("##optionsList", ImVec2(0, 0), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    const bool running = session_.running();
-    ImGui::BeginDisabled(running);
-    auto& o = settings_.options;
-    bool changed = false;
-    // The T-pose calibration made in the headset; Redo forgets it, and the next session asks for it again.
-    const bool calibrated = spidy::launcher::calibrated(o);
-    const std::string calibration =
-        calibrated ? format("Eye height %.2f m, arm %.2f m, from your T-pose in the headset. Redo asks again when VR "
-                            "starts.",
-                            o.eyeHeightMm / 1000.0, o.armLengthMm / 1000.0)
-        : o.calibrationPrompt
-            ? std::string("When VR starts, stand in a T-pose and hold both triggers: Spider-Man takes your height and "
-                          "arms.")
-            : std::string("Skipped: your height comes from the headset. Ask again to get the T-pose when VR starts.");
-    option("Body calibration", calibration.c_str(), S(98), [&] {
-        if ((calibrated || !o.calibrationPrompt) && secondaryButton(calibrated ? "Redo" : "Ask again", S(98))) {
-            o.eyeHeightMm = o.armLengthMm = 0;
-            o.calibrationPrompt = true;
-            changed = true;
-        }
-    });
-    // A value the list does not have shows as the nearest one.
-    const auto stepCombo = [&](const char* id, const char* const* labels, const int* values, int count, int* value) {
-        int index = 0;
-        for (int i = 1; i < count; ++i)
-            if (std::abs(values[i] - *value) < std::abs(values[index] - *value))
-                index = i;
-        ImGui::PushFont(fonts_.semibold, 13.5f);
-        if (ImGui::Combo(id, &index, labels, count)) {
-            *value = values[index];
-            changed = true;
-        }
-        ImGui::PopFont();
-    };
-    option("Web style", "Arcade: webs pass lamp posts, signs and cars, and swings stay above the street.",
-           S(150), [&] {
-               static constexpr int styles[] = {0, 1};
-               int arcade = o.arcadeWebs ? 1 : 0;
-               stepCombo("##webStyle", kWebStyles, styles, 2, &arcade);
-               o.arcadeWebs = arcade != 0;
-           });
-    option("Web button", "Which button shoots and holds a web; the other reels in and shoots web balls.",
-           S(150), [&] {
-               static constexpr int buttons[] = {0, 1};
-               int trigger = o.triggerWebs ? 1 : 0;
-               stepCombo("##webButton", kWebButtons, buttons, 2, &trigger);
-               o.triggerWebs = trigger != 0;
-           });
-    option("Webs hold in open air", "With nothing in reach, a web still holds 100 m out; off, it misses.", S(40),
-           [&] { changed |= toggle("##air", &o.airWebs); });
-    option("Aim markers", "Show where each hand's web would land.", S(40),
-           [&] { changed |= toggle("##aim", &o.aimMarkers); });
-    // Percent of the headset's own size, so no choice looks sharper than it is; with the headset checked,
-    // the pixels it makes.
-    std::string resolutionHelp = "Of the headset's own, per side. Higher is sharper; lower is faster.";
-    if (const auto eye = headset_.eye()) {
-        const auto rendered = eyeSize();
-        resolutionHelp = format("%u x %u per eye; the headset asks for %u x %u. Higher is sharper; lower is faster.",
-                                rendered[0], rendered[1], (*eye)[0], (*eye)[1]);
-    }
-    if (o.renderScale > 100)
-        resolutionHelp += " Costs frame rate and memory.";
-    option("Render resolution", resolutionHelp.c_str(), S(150), [&] {
-        ImGui::PushFont(fonts_.semibold, 13.5f);
-        if (ImGui::SliderInt("##resolution", &o.renderScale, static_cast<int>(spidy::minimumRenderScale),
-                             static_cast<int>(spidy::maximumRenderScale), "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
-            o.renderScale = (o.renderScale + 2) / 5 * 5;
-            changed = true;
-        }
-        ImGui::PopFont();
-    });
-    // What the scene is rendered at before the game's anti-aliasing brings it to the eye's size; with the
-    // headset checked, in pixels.
-    std::string upscaleHelp = "The scene is rendered smaller and brought to the eye's size, anti-aliased. Lower is "
-                              "faster and softer.";
-    if (headset_.eye()) {
-        const auto rendered = eyeSize();
-        const auto scene = spidy::eyeRenderSize(rendered[0], rendered[1], static_cast<uint32_t>(o.upscale));
-        upscaleHelp = o.upscale >= 100
-                          ? format("The scene is rendered at the eye's %u x %u, anti-aliased. Lower is faster.",
-                                   rendered[0], rendered[1])
-                          : format("The scene is rendered at %u x %u and brought to %u x %u, anti-aliased. Lower "
-                                   "is faster and softer.",
-                                   scene[0], scene[1], rendered[0], rendered[1]);
-    }
-    option("Upscaling", upscaleHelp.c_str(), S(150), [&] {
-        stepCombo("##upscale", kUpscales, kUpscaleValues, static_cast<int>(std::size(kUpscaleValues)), &o.upscale);
-    });
-    option("Swing speed limit", "How fast a swing can carry you.", S(150), [&] {
-        ImGui::PushFont(fonts_.semibold, 13.5f);
-        changed |= ImGui::SliderInt("##speed", &o.swingSpeed, 10, 65, "%d m/s");
-        ImGui::PopFont();
-    });
-    option("Weight", "How heavy you are while swinging and after letting go. 100% is real gravity.", S(150), [&] {
-        stepCombo("##weight", kWeights, kWeightValues, static_cast<int>(std::size(kWeightValues)), &o.weight);
-    });
-    option("Swing model",
-           o.swingModel ? "2.0: an elastic web keeps the speed of a fall it catches, each swing speeds up and leaves "
-                          "faster than it came in, A jumps off a swing, and chaining moves builds momentum (a pulse "
-                          "in both hands: faster, lighter swings)."
-                        : "Classic: the swing as it was in 0.2.11. 2.0 tries an elastic web, a faster swing, A to "
-                          "jump off and momentum.",
-           S(150), [&] { stepCombo("##swingModel", kSwingModels, kSwingModelValues, 2, &o.swingModel); });
-    option("Two-hand pull",
-           "Take hold of your web with the other hand, then draw that hand down the web to pull yourself up it a "
-           "little, as the reel does; off, that hand only climbs the web.",
-           S(40), [&] { changed |= toggle("##twoHandPull", &o.twoHandPull); });
-    option("Snap turn", "How far a flick of the right stick turns you.", S(150), [&] {
-        stepCombo("##snap", kSnapTurns, kSnapValues, static_cast<int>(std::size(kSnapValues)), &o.snapTurn);
-    });
-    option("Smooth turn", "Turn steadily while you hold the right stick; off, it snap turns.", S(150), [&] {
-        stepCombo("##smooth", kSmoothTurns, kSmoothValues, static_cast<int>(std::size(kSmoothValues)),
-                  &o.smoothTurn);
-    });
-    option("Controller vibration", "How strongly webs and punches buzz.", S(150), [&] {
-        stepCombo("##haptics", kHaptics, kHapticValues, static_cast<int>(std::size(kHapticValues)), &o.haptics);
-    });
-    option("Game screen size", "The headset's screen for menus, cutscenes and flat mode.", S(150), [&] {
-        static constexpr int sizes[] = {0, 1, 2};
-        stepCombo("##screen", kScreenSizes, sizes, 3, &o.screenSize);
-    });
-    option("Game screen 3D", "Cutscenes have depth on that screen; higher brings the scene nearer. Off, they are flat.",
-           S(150), [&] {
-               static constexpr int depths[] = {0, 1, 2, 3};
-               stepCombo("##depth", kScreenDepths, depths, 4, &o.screenDepth);
-           });
-    option("HUD", "How large the game's HUD shows in front of you; off, there is none in VR.", S(150), [&] {
-        static constexpr int sizes[] = {0, 1, 2, 3};
-        stepCombo("##hud", kHudSizes, sizes, 4, &o.hud);
-    });
-    option("Wall running", "On: a wall you swing or fly onto is Spidy's, and you run along it. Stop on any wall "
-                           "and the game's own crawl holds you, so its vents, doors and prompts work; push the "
-                           "stick up a wall to run up it, the game's own wall run. Off: every wall is the game's "
-                           "crawl. Either way you stand upright on the wall and your view turns so the wall is "
-                           "your floor.",
-           S(40), [&] { changed |= toggle("##wallrun", &o.wallRun); });
-    option("Flips (experimental)", "In the air the left stick turns you over; tap A for one flip, hold A to stay.",
-           S(40), [&] { changed |= toggle("##flips", &o.flips); });
-    option("Flip speed", "How fast a flip turns you over, at full tilt of the left stick.", S(150), [&] {
-        stepCombo("##flipspeed", kFlipSpeeds, kFlipSpeedValues, static_cast<int>(std::size(kFlipSpeedValues)),
-                  &o.flipSpeed);
-    });
-    option("Small game window", "Saves GPU time while you play in VR.", S(40),
-           [&] { changed |= toggle("##small", &o.smallWindow); });
-    option("Game's depth of field",
-           "Off: VR turns the game's Depth of Field off while it runs (its blur is not where you look). On: your "
-           "game setting stays.",
-           S(40), [&] { changed |= toggle("##dof", &o.gameDepthOfField); });
-    option("Game's sharpening",
-           "Off: VR sets the game's Sharpness to its lowest while it runs. On: your game setting stays.", S(40),
-           [&] { changed |= toggle("##sharpen", &o.gameSharpening); });
-    option("Normal camera on the monitor", "Off: the monitor shows your left eye.", S(40),
-           [&] { changed |= toggle("##stock", &o.stockMonitorView); });
-    option("Monitor frame rate",
-           "How often the monitor gets your left eye in VR. Each picture costs the graphics card time the "
-           "headset could have.",
-           S(150), [&] {
-               stepCombo("##monitor", kMonitorRates, kMonitorRateValues,
-                         static_cast<int>(std::size(kMonitorRateValues)), &o.monitorRate);
-           });
-    if (link("Reset options")) {
-        // Your body's measurements are not options: they stay.
-        const SessionOptions kept = o;
-        o = SessionOptions{};
-        o.eyeHeightMm = kept.eyeHeightMm;
-        o.armLengthMm = kept.armLengthMm;
-        o.calibrationPrompt = kept.calibrationPrompt;
-        changed = true;
-    }
-    ImGui::EndDisabled();
-    if (running) {
-        ImGui::Dummy(ImVec2(0, S(6)));
-        ImGui::PushStyleColor(ImGuiCol_Text, vec(kFaint));
-        ImGui::TextWrapped("Options apply when VR starts. In the headset, pause and open Settings, then "
-                           "SPIDY VR, to change them during play; the next session starts with them.");
-        ImGui::PopStyleColor();
-    }
-    if (changed)
-        save();
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    endCard();
-}
-
-void App::startBlock(ImVec2 size) {
-    const bool running = session_.running();
-    const auto reasons = blockers();
-    const ImVec2 at = ImGui::GetCursorScreenPos();
-    const ImVec2 buttonSize(size.x, S(62));
-    if (!running) {
-        if (bigButton("##start", kPlay, "START VR", buttonSize, true, reasons.empty()))
-            start();
-    } else if (!session_.stopRequested()) {
-        if (bigButton("##stop", kStop, "STOP VR", buttonSize, false))
-            session_.requestStop();
-    } else {
-        bigButton("##stopping", nullptr, "STOPPING...", buttonSize, false, false);
-    }
-    // What is happening, in two lines.
-    std::string title, detail;
-    Rgb tint = kText;
-    bool offerAdministrator = false, offerCloseGame = false;
-    const auto lastLine = [&](auto&& match) -> std::string {
-        for (auto it = log_.rbegin(); it != log_.rend(); ++it)
-            if (match(*it))
-                return it->text;
-        return {};
-    };
-    const auto seen = [&](const char* text) {
-        return std::any_of(log_.begin(), log_.end(), [&](const LogLine& l) { return l.text.find(text) != std::string::npos; });
-    };
-    if (running) {
-        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - session_.started()).count();
-        if (session_.stopRequested()) {
-            title = "Stopping VR";
-            detail = "Restoring the game and saving the session report...";
-            tint = kAmber;
-        } else if (seen("Rendering ") || seen("Render memory:")) {
-            title = format("In VR  \xC2\xB7  %d:%02d", static_cast<int>(elapsed) / 60, static_cast<int>(elapsed) % 60);
-            detail = "Keep the game window in front: the game pauses behind other windows, this one too.";
-            tint = kGreen;
-        } else if (seen("Starting Spider-Man") || seen("Using the running game")) {
-            title = seen("Using the running game") ? "Attaching to the running game" : "Starting the game";
-            detail = "Its menus appear on a screen in the headset. Pick your save with the controllers.";
-        } else if (seen("Closing Spider-Man")) {
-            title = "Closing the game";
-            detail = "It saves as it quits; then Spidy starts it again.";
-        } else {
-            title = "Checking the headset";
-            detail = "Put the headset on and keep it connected.";
-        }
-    } else if (auto code = session_.exitCode()) {
-        const std::string error = lastLine([](const LogLine& l) { return l.kind == LineKind::error; });
-        if (*code == 0) {
-            title = "Session ended";
-            detail = "Its report is in the reports folder.";
-            tint = kGreen;
-        } else if (*code == 130) {
-            title = "VR start cancelled";
-            tint = kMuted;
-        } else if (*code == spidy::launcher::kNeedsAdministratorExit) {
-            title = "VR needs administrator rights";
-            detail = administratorError_.empty() ? "Steam or the game runs as administrator, so Spidy has to as well."
-                                                 : administratorError_;
-            tint = kError;
-            offerAdministrator = true;
-        } else if (*code == spidy::launcher::kCloseGameExit) {
-            title = "Close the game first";
-            detail = error.rfind("Spidy VR unavailable: ", 0) == 0 ? error.substr(22) : error;
-            tint = kAmber;
-            offerCloseGame = true;
-        } else {
-            title = *code == 2 ? "VR could not start" : format("VR stopped (code %lu)", *code);
-            detail = error.rfind("Spidy VR unavailable: ", 0) == 0 ? error.substr(22) : error;
-            tint = kError;
-        }
-    } else if (!startError_.empty()) {
-        title = "VR could not start";
-        detail = startError_;
-        tint = kError;
-    } else if (!reasons.empty()) {
-        title = scan_.done ? "Not ready yet" : "Checking this PC";
-        for (const auto& r : reasons)
-            detail += (detail.empty() ? "" : " ") + r;
-        tint = scan_.done ? kAmber : kMuted;
-    } else {
-        title = "Ready";
-        detail = "Starts the game. Connect your headset first.";
-        tint = kGreen;
-    }
-    auto* draw = ImGui::GetWindowDrawList();
-    const float y = at.y + buttonSize.y + S(14);
-    draw->AddText(fonts_.semibold, S(15), ImVec2(at.x + S(4), y), col(tint), title.c_str());
-    draw->AddText(fonts_.body, S(13), ImVec2(at.x + S(4), y + S(22)), col(kMuted), detail.c_str(), nullptr, size.x - S(8));
-    // A stuck stop: after 20 s offer to end the session's process.
-    if (running && session_.stopRequested() &&
-        std::chrono::steady_clock::now() - session_.stopRequestedAt() > std::chrono::seconds(20)) {
-        ImGui::SetCursorScreenPos(ImVec2(at.x + size.x - S(84), y));
-        if (link("Force stop"))
-            session_.forceStop();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Ends the launcher's session at once. Restart the game before the next VR session.");
-    }
-    // The offer stays under the message after the question was answered "Not now".
-    if (offerAdministrator) {
-        const float detailHeight = measure(fonts_.body, S(13), detail.c_str(), size.x - S(8)).y;
-        ImGui::SetCursorScreenPos(ImVec2(at.x + S(4), y + S(22) + detailHeight + S(3)));
-        ImGui::PushFont(fonts_.semibold, 13.5f);
-        if (link("Restart Spidy as administrator"))
-            restartElevated();
-        ImGui::PopFont();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Windows asks you to allow it. Spidy then opens again; close the game and press START VR.");
-    }
-    // The same for a game that already holds Spidy, after "Not now" (while nothing else keeps VR from
-    // starting).
-    if (offerCloseGame && reasons.empty()) {
-        const float detailHeight = measure(fonts_.body, S(13), detail.c_str(), size.x - S(8)).y;
-        ImGui::SetCursorScreenPos(ImVec2(at.x + S(4), y + S(22) + detailHeight + S(3)));
-        ImGui::PushFont(fonts_.semibold, 13.5f);
-        if (link("Close the game and start VR"))
-            start(true);
-        ImGui::PopFont();
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Spidy closes the game as its close button does (it saves as it quits), then "
-                              "starts it and VR again.");
-    }
-    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + size.y));
-    ImGui::Dummy(ImVec2(size.x, 0));
 }
 
 void App::logCard(ImVec2 size) {
@@ -1329,36 +1586,34 @@ void App::logCard(ImVec2 size) {
         return;
     }
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(8), 0));
-    const float buttons = S(84) + S(8) + S(92);
-    cardTitle("SESSION LOG", buttons);
+    const float copyWidth = S(96), reportsWidth = S(116);
+    cardTitle("Session log", copyWidth + S(8) + reportsWidth);
     ImGui::BeginDisabled(log_.empty());
-    if (secondaryButton(fonts_.icons ? "  Copy" : "Copy", S(84))) {
-        std::string all;
-        for (const auto& line : log_)
-            all += line.text + "\n";
-        ImGui::SetClipboardText(all.c_str());
-    }
+    if (button("Copy", copyWidth, Ink::plain, kCopy))
+        copyLog();
     ImGui::EndDisabled();
     ImGui::SameLine(0, S(8));
-    if (secondaryButton(fonts_.icons ? "  Reports" : "Reports", S(92)) && !scan_.root.empty())
+    if (button("Reports", reportsWidth, Ink::plain, kFolder) && !scan_.root.empty())
         openPath((std::filesystem::path(scan_.root) / L"reports").wstring());
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        tip("Every session leaves a report there: send it with a bug report.");
     ImGui::PopStyleVar();
     ImGui::Dummy(ImVec2(0, S(8)));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, vec({15, 18, 25}));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, S(8));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(12), S(10)));
-    ImGui::BeginChild("##lines", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_HorizontalScrollbar);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, vec(kWell));
+    ImGui::PushStyleColor(ImGuiCol_Border, vec(kLine));
+    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(14), S(12)));
+    ImGui::BeginChild("##lines", ImVec2(0, 0), ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders,
+                      ImGuiWindowFlags_HorizontalScrollbar);
     if (log_.empty()) {
-        ImGui::PushStyleColor(ImGuiCol_Text, vec(kMuted));
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, S(8)));
         ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted("1.  Put on your headset and connect it to this PC (Quest 3: open Virtual Desktop and connect).");
-        ImGui::Dummy(ImVec2(0, S(4)));
-        ImGui::TextUnformatted("2.  Press START VR. Steam starts the game; its intro and menus show on a screen in the headset.");
-        ImGui::Dummy(ImVec2(0, S(4)));
-        ImGui::TextUnformatted("3.  Pick your save with the controllers. VR takes over as soon as you play.");
-        ImGui::Dummy(ImVec2(0, S(4)));
-        ImGui::TextUnformatted("The game pauses while another window, this one too, is in front of it on the desktop.");
+        ImGui::TextUnformatted("What the session does shows here, line by line, as soon as VR starts.");
+        ImGui::TextUnformatted("Something went wrong? Copy puts these lines on the clipboard: post them on the "
+                               "Discord with what happened.");
         ImGui::PopTextWrapPos();
+        ImGui::PopStyleVar();
         ImGui::PopStyleColor();
     } else {
         ImGui::PushFont(fonts_.mono, 13);
@@ -1369,10 +1624,10 @@ void App::logCard(ImVec2 size) {
         while (clipper.Step())
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
                 const auto& line = log_[i];
-                const Rgb tint = line.kind == LineKind::error     ? kError
-                                 : line.kind == LineKind::warning ? kAmber
-                                 : line.kind == LineKind::good    ? kGreen
-                                                                  : Rgb{196, 202, 214};
+                const Rgb tint = line.kind == LineKind::error     ? kRedLift
+                                 : line.kind == LineKind::warning ? kYellow
+                                 : line.kind == LineKind::good    ? kCyan
+                                                                  : kLogText;
                 ImGui::PushStyleColor(ImGuiCol_Text, vec(tint));
                 ImGui::TextUnformatted(line.text.c_str());
                 ImGui::PopStyleColor();
@@ -1385,8 +1640,786 @@ void App::logCard(ImVec2 size) {
     }
     ImGui::EndChild();
     ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(2);
     endCard();
+}
+
+void App::option(const char* title, const char* help, float controlWidth, const std::function<void()>& control,
+                 bool warning) {
+    auto* draw = ImGui::GetWindowDrawList();
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    // A rule between rows, none above the card's first.
+    if (!firstOption_)
+        draw->AddLine(start, ImVec2(start.x + width, start.y), col(kLine));
+    const ImVec2 at(start.x, start.y + (firstOption_ ? S(4) : S(12)));
+    firstOption_ = false;
+    const float textWidth = width - controlWidth - S(16);
+    const ImVec2 titleSize = measure(fonts_.semibold, S(15.5f), title, textWidth);
+    const ImVec2 helpSize = measure(fonts_.body, S(13.5f), help, textWidth);
+    draw->AddText(fonts_.semibold, S(15.5f), at, col(kPaper), title, nullptr, textWidth);
+    draw->AddText(fonts_.body, S(13.5f), ImVec2(at.x, at.y + titleSize.y + S(2)), col(warning ? kYellow : kPaperDim),
+                  help, nullptr, textWidth);
+    const float height = std::max(titleSize.y + S(2) + helpSize.y, ImGui::GetFrameHeight());
+    ImGui::SetCursorScreenPos(ImVec2(at.x + width - controlWidth,
+                                     at.y + std::max(0.f, (titleSize.y - ImGui::GetFrameHeight()) * 0.5f) - S(1)));
+    ImGui::PushID(title);
+    ImGui::PushItemWidth(controlWidth);
+    control();
+    ImGui::PopItemWidth();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos(ImVec2(start.x, at.y + height + S(12)));
+    ImGui::Dummy(ImVec2(width, 0));
+}
+
+void App::options(ImVec2 origin, ImVec2 size) {
+    ImGui::SetCursorScreenPos(origin);
+    ImGui::BeginChild("##optionsScroll", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    const ImVec2 base = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - S(6);
+    const float gap = S(18);
+    float top = base.y;
+    const bool running = session_.running();
+    if (running) {
+        top += captionBox(ImGui::GetWindowDrawList(), ImVec2(base.x, top + S(4)), width - S(8),
+                          "These options apply when VR starts. To change them now, pause in the headset: Settings, "
+                          "then SPIDY VR.",
+                          Caption::narrator) +
+               S(4) + gap;
+    }
+    ImGui::BeginDisabled(running);
+    ImGui::SetCursorScreenPos(ImVec2(base.x, top));
+    profileCard(width);
+    top = ImGui::GetItemRectMax().y + gap;
+
+    auto& o = settings_.options;
+    bool changed = false;
+    // A value the list does not have shows as the nearest one.
+    const auto stepCombo = [&](const char* id, const char* const* labels, const int* values, int count, int* value) {
+        int index = 0;
+        for (int i = 1; i < count; ++i)
+            if (std::abs(values[i] - *value) < std::abs(values[index] - *value))
+                index = i;
+        ImGui::PushFont(fonts_.semibold, 14);
+        if (ImGui::Combo(id, &index, labels, count)) {
+            *value = values[index];
+            changed = true;
+        }
+        ImGui::PopFont();
+    };
+    // The settings no launcher option carries, which the game module keeps in spidy_vr.ini (tabOnly_): the
+    // tab's own choices, so the two always offer the same steps.
+    using spidy::vr_settings::Item;
+    bool tabChanged = false;
+    const auto tabCombo = [&](const char* id, Item item) {
+        std::vector<std::string> labels;
+        for (const auto& row : spidy::vr_settings::rows())
+            if (row.item == item)
+                for (const char* choice : row.choices)
+                    labels.push_back(launcherCase(choice));
+        std::vector<const char*> texts;
+        for (const auto& label : labels)
+            texts.push_back(label.c_str());
+        int index = spidy::vr_settings::choice(item, tabOnly_);
+        ImGui::PushFont(fonts_.semibold, 14);
+        if (ImGui::Combo(id, &index, texts.data(), static_cast<int>(texts.size())))
+            tabChanged |= spidy::vr_settings::choose(item, index, tabOnly_);
+        ImGui::PopFont();
+    };
+    const auto tabToggle = [&](const char* id, Item item) {
+        bool on = spidy::vr_settings::choice(item, tabOnly_) != 0;
+        if (toggle(id, &on))
+            tabChanged |= spidy::vr_settings::choose(item, on ? 1 : 0, tabOnly_);
+    };
+    const float columnWidth = (width - gap) * 0.5f;
+    float columnY[2] = {top, top};
+    // A card of options in a column: webs, moving and walls on the left; you, the picture and the screens on the
+    // right.
+    const auto group = [&](int column, const char* title, const std::function<void()>& rows) {
+        ImGui::SetCursorScreenPos(ImVec2(base.x + column * (columnWidth + gap), columnY[column]));
+        if (beginCard(title, ImVec2(columnWidth, 0), ImGuiChildFlags_AutoResizeY)) {
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), 0));
+            cardTitle(title);
+            ImGui::Dummy(ImVec2(0, S(8)));
+            rows();
+            ImGui::PopStyleVar();
+        }
+        endCard();
+        columnY[column] = ImGui::GetItemRectMax().y + gap;
+    };
+    group(0, "Webs", [&] {
+        option("Web style", "Arcade: webs pass lamp posts, signs and cars, and swings stay above the street.", S(150),
+               [&] {
+                   static constexpr int styles[] = {0, 1};
+                   int arcade = o.arcadeWebs ? 1 : 0;
+                   stepCombo("##webStyle", kWebStyles, styles, 2, &arcade);
+                   o.arcadeWebs = arcade != 0;
+               });
+        option("Web button", "Which button shoots and holds a web; the other reels in and shoots web balls.", S(150),
+               [&] {
+                   static constexpr int buttons[] = {0, 1};
+                   int trigger = o.triggerWebs ? 1 : 0;
+                   stepCombo("##webButton", kWebButtons, buttons, 2, &trigger);
+                   o.triggerWebs = trigger != 0;
+               });
+        option("Webs hold in open air", "With nothing in reach, a web still holds 100 m out; off, it misses.", S(42),
+               [&] { changed |= toggle("##air", &o.airWebs); });
+        option("Aim markers", "Show where each hand's web would land.", S(42),
+               [&] { changed |= toggle("##aim", &o.aimMarkers); });
+    });
+    group(0, "Moving", [&] {
+        option("Swing speed limit", "How fast a swing can carry you.", S(150), [&] {
+            ImGui::PushFont(fonts_.semibold, 14);
+            changed |= slider("##speed", &o.swingSpeed, 10, 65, "%d m/s");
+            ImGui::PopFont();
+        });
+        option("Weight", "How heavy you are while swinging and after letting go. 100% is real gravity.", S(150), [&] {
+            stepCombo("##weight", kWeights, kWeightValues, static_cast<int>(std::size(kWeightValues)), &o.weight);
+        });
+        option("Swing model",
+               o.swingModel ? "2.0: an elastic web keeps the speed of a fall it catches, each swing speeds up and "
+                              "leaves faster than it came in, A jumps off a swing, and chaining moves builds "
+                              "momentum (a pulse in both hands: faster, lighter swings)."
+                            : "Classic: the swing as it was in 0.2.11. 2.0 tries an elastic web, a faster swing, A "
+                              "to jump off and momentum.",
+               S(150), [&] { stepCombo("##swingModel", kSwingModels, kSwingModelValues, 2, &o.swingModel); });
+        option("Two-hand pull",
+               "Take hold of your web with the other hand, then draw that hand down the web to pull yourself up "
+               "it a little, as the reel does; off, that hand only climbs the web.",
+               S(42), [&] { changed |= toggle("##twoHandPull", &o.twoHandPull); });
+        option("Snap turn", "How far a flick of the right stick turns you.", S(150), [&] {
+            stepCombo("##snap", kSnapTurns, kSnapValues, static_cast<int>(std::size(kSnapValues)), &o.snapTurn);
+        });
+        option("Smooth turn", "Turn steadily while you hold the right stick; off, it snap turns.", S(150), [&] {
+            stepCombo("##smooth", kSmoothTurns, kSmoothValues, static_cast<int>(std::size(kSmoothValues)),
+                      &o.smoothTurn);
+        });
+    });
+    group(0, "Walls", [&] {
+        option("Wall running", "On: a wall you swing or fly onto is Spidy's, and you run along it. Stop on any wall "
+                               "and the game's own crawl holds you, so its vents, doors and prompts work; push the "
+                               "stick up a wall to run up it, the game's own wall run. Off: every wall is the game's "
+                               "crawl. Either way you stand upright on the wall and your view turns so the wall is "
+                               "your floor.",
+               S(42), [&] { changed |= toggle("##wallrun", &o.wallRun); });
+        option("Hand wall climbing (experimental)",
+               "On a wall with the left stick at rest, squeeze a grip near the wall to hold on and pull to "
+               "climb; both grips held roll your view along it.",
+               S(42), [&] { tabToggle("##handclimb", Item::handClimb); });
+        option("Wall camera distance", "How far your eyes keep from the wall while you hand climb.", S(150),
+               [&] { tabCombo("##walldistance", Item::wallDistance); });
+    });
+    group(0, "Flips", [&] {
+        option("Flips (experimental)", "In the air the left stick turns you over; tap A for one flip, hold A to stay.",
+               S(42), [&] { changed |= toggle("##flips", &o.flips); });
+        option("Flip speed", "How fast a flip turns you over, at full tilt of the left stick.", S(150), [&] {
+            stepCombo("##flipspeed", kFlipSpeeds, kFlipSpeedValues, static_cast<int>(std::size(kFlipSpeedValues)),
+                      &o.flipSpeed);
+        });
+        option("Realistic flips (experimental)",
+               "Webs and arm swings spin you in the air, and landing brings you upright. While on, it takes "
+               "the place of Flips' turns, and with Flips on too the left stick steers.",
+               S(42), [&] { tabToggle("##realistic", Item::realisticFlips); });
+        // Its tuning, under it while it is on.
+        if (tabOnly_.realisticFlips) {
+            ImGui::Indent(S(16));
+            option("Rotation strength",
+                   "On a web, how strongly your body turns toward its pull. Where you face stays yours.", S(150),
+                   [&] { tabCombo("##strength", Item::automaticStrength); });
+            option("Max rotation speed", "The fastest it turns you, the spin after letting go too.", S(150),
+                   [&] { tabCombo("##maxspeed", Item::automaticSpeed); });
+            option("Minimum flight speed", "A web turns you only while you travel faster than this.", S(150),
+                   [&] { tabCombo("##flightspeed", Item::automaticMinimumSpeed); });
+            option("Swing momentum", "Letting go of the last web keeps the swing's spin.", S(42),
+                   [&] { tabToggle("##momentum", Item::automaticReleaseFlip); });
+            option("Rotation response", "How soon a turn gets up to speed and slows down. Longer is gentler.",
+                   S(150), [&] { tabCombo("##response", Item::automaticResponse); });
+            option("Hand momentum",
+                   "How much swinging your arms in the air turns you; swing them back to slow down.", S(150),
+                   [&] { tabCombo("##handmomentum", Item::automaticHandStrength); });
+            option("Angular drag", "How quickly a spin dies away without more webs or arm swings.", S(150),
+                   [&] { tabCombo("##drag", Item::automaticFalloff); });
+            option("Minimum hand speed", "Arm swings slower than this do not turn you.", S(150),
+                   [&] { tabCombo("##handspeed", Item::automaticHandThreshold); });
+            option("Air rotation brake", "A in the air stops the spin and brings you upright.", S(42),
+                   [&] { tabToggle("##brake", Item::automaticAirBrake); });
+            ImGui::Unindent(S(16));
+        }
+    });
+    group(1, "Body and haptics", [&] {
+        // The T-pose calibration made in the headset; Redo forgets it, and the next session asks for it again.
+        const bool calibrated = spidy::launcher::calibrated(o);
+        const std::string calibration =
+            calibrated ? format("Eye height %.2f m, arm %.2f m, from your T-pose in the headset. Redo asks again when "
+                                "VR starts.",
+                                o.eyeHeightMm / 1000.0, o.armLengthMm / 1000.0)
+            : o.calibrationPrompt
+                ? std::string("When VR starts, stand in a T-pose and hold both triggers: Spider-Man takes your height "
+                              "and arms.")
+                : std::string("Skipped: your height comes from the headset. Ask again to get the T-pose when VR "
+                              "starts.");
+        option("Body calibration", calibration.c_str(), S(116), [&] {
+            if ((calibrated || !o.calibrationPrompt) && button(calibrated ? "Redo" : "Ask again", S(116))) {
+                o.eyeHeightMm = o.armLengthMm = 0;
+                o.calibrationPrompt = true;
+                changed = true;
+            }
+        });
+        option("Controller vibration", "How strongly webs and punches buzz.", S(150), [&] {
+            stepCombo("##haptics", kHaptics, kHapticValues, static_cast<int>(std::size(kHapticValues)), &o.haptics);
+        });
+        option("Body haptics", "A bHaptics vest, sleeves and visor feel webs, blows, wind and Spider-Sense; the "
+                               "bHaptics Player has to be running.",
+               S(150), [&] {
+                   stepCombo("##bodyhaptics", kHaptics, kHapticValues, static_cast<int>(std::size(kHapticValues)),
+                             &o.bodyHaptics);
+               });
+        // Its groups, under it while it plays.
+        if (o.bodyHaptics > 0) {
+            ImGui::Indent(S(16));
+            option("Web haptics", "Shots, holds, the swing's pull, zips and grabs.", S(42),
+                   [&] { tabToggle("##hapticwebs", Item::hapticWebs); });
+            option("Wind haptics", "The wind when you fly or fall free of webs and walls.", S(42),
+                   [&] { tabToggle("##hapticwind", Item::hapticWind); });
+            option("Combat haptics", "Punches, hits, Spider-Sense, dodges, heals and slow motion.", S(42),
+                   [&] { tabToggle("##hapticcombat", Item::hapticCombat); });
+            option("Movement haptics", "Landings, walls, wall climbing and charged leaps.", S(42),
+                   [&] { tabToggle("##hapticmovement", Item::hapticMovement); });
+            ImGui::Unindent(S(16));
+        }
+    });
+    group(1, "Picture", [&] {
+        // Percent of the headset's own size, so no choice looks sharper than it is; with the headset checked,
+        // the pixels it makes.
+        std::string resolutionHelp = "Of the headset's own, per side. Higher is sharper; lower is faster.";
+        if (const auto eye = headset_.eye()) {
+            const auto rendered = eyeSize();
+            resolutionHelp = format("%u x %u per eye; the headset asks for %u x %u. Higher is sharper; lower is faster.",
+                                    rendered[0], rendered[1], (*eye)[0], (*eye)[1]);
+        }
+        if (o.renderScale > 100)
+            resolutionHelp += " Costs frame rate and memory.";
+        option("Render resolution", resolutionHelp.c_str(), S(150), [&] {
+            ImGui::PushFont(fonts_.semibold, 14);
+            if (slider("##resolution", &o.renderScale, static_cast<int>(spidy::minimumRenderScale),
+                       static_cast<int>(spidy::maximumRenderScale), "%d%%")) {
+                o.renderScale = (o.renderScale + 2) / 5 * 5;
+                changed = true;
+            }
+            ImGui::PopFont();
+        });
+        // What the scene is rendered at before the game's anti-aliasing brings it to the eye's size; with the
+        // headset checked, in pixels.
+        std::string upscaleHelp = "The scene is rendered smaller and brought to the eye's size, anti-aliased. Lower "
+                                  "is faster and softer.";
+        if (headset_.eye()) {
+            const auto rendered = eyeSize();
+            const auto scene = spidy::eyeRenderSize(rendered[0], rendered[1], static_cast<uint32_t>(o.upscale));
+            upscaleHelp = o.upscale >= 100
+                              ? format("The scene is rendered at the eye's %u x %u, anti-aliased. Lower is faster.",
+                                       rendered[0], rendered[1])
+                              : format("The scene is rendered at %u x %u and brought to %u x %u, anti-aliased. Lower "
+                                       "is faster and softer.",
+                                       scene[0], scene[1], rendered[0], rendered[1]);
+        }
+        option("Upscaling", upscaleHelp.c_str(), S(150), [&] {
+            stepCombo("##upscale", kUpscales, kUpscaleValues, static_cast<int>(std::size(kUpscaleValues)), &o.upscale);
+        });
+        option("Game's depth of field",
+               "Off: VR turns the game's Depth of Field off while it runs (its blur is not where you look). On: your "
+               "game setting stays.",
+               S(42), [&] { changed |= toggle("##dof", &o.gameDepthOfField); });
+        option("Game's sharpening",
+               "Off: VR sets the game's Sharpness to its lowest while it runs. On: your game setting stays.", S(42),
+               [&] { changed |= toggle("##sharpen", &o.gameSharpening); });
+        option("Near clip",
+               "How near your eyes things still show. Nearer keeps hands held up before your face in view.", S(150),
+               [&] { tabCombo("##nearclip", Item::nearClip); });
+    });
+    group(1, "Game screen and HUD", [&] {
+        option("Game screen size", "The headset's screen for menus, cutscenes and flat mode.", S(150), [&] {
+            static constexpr int sizes[] = {0, 1, 2};
+            stepCombo("##screen", kScreenSizes, sizes, 3, &o.screenSize);
+        });
+        option("Game screen 3D",
+               "Cutscenes have depth on that screen; higher brings the scene nearer. Off, they are flat.", S(150), [&] {
+                   static constexpr int depths[] = {0, 1, 2, 3};
+                   stepCombo("##depth", kScreenDepths, depths, 4, &o.screenDepth);
+               });
+        option("HUD", "How large the game's HUD shows in front of you; off, there is none in VR.", S(150), [&] {
+            static constexpr int sizes[] = {0, 1, 2, 3};
+            stepCombo("##hud", kHudSizes, sizes, 4, &o.hud);
+        });
+        option("UI style",
+               "Spidy's own marks, gadget wheel and meters: Comic, printed like Spidy's videos, or Tech, like the "
+               "game's HUD.",
+               S(150), [&] { tabCombo("##uistyle", Item::uiStyle); });
+    });
+    group(1, "Monitor", [&] {
+        option("Small game window", "Saves GPU time while you play in VR.", S(42),
+               [&] { changed |= toggle("##small", &o.smallWindow); });
+        option("Normal camera on the monitor", "Off: the monitor shows your left eye.", S(42),
+               [&] { changed |= toggle("##stock", &o.stockMonitorView); });
+        option("Monitor frame rate",
+               "How often the monitor gets your left eye in VR. Each picture costs the graphics card time the "
+               "headset could have.",
+               S(150), [&] {
+                   stepCombo("##monitor", kMonitorRates, kMonitorRateValues,
+                             static_cast<int>(std::size(kMonitorRateValues)), &o.monitorRate);
+               });
+        option("Recording FOV",
+               "A wider view on the monitor to record, at least this wide across, instead of your left "
+               "eye. Costs frame rate; Spidy's marks stay in the headset.",
+               S(150), [&] { tabCombo("##recordingfov", Item::recordingFov); });
+    });
+    ImGui::EndDisabled();
+    if (changed)
+        save();
+    if (tabChanged && !saveTabOnly(tabOnly_))
+        profileStatus("Spidy could not save that setting in %APPDATA%\\Spidy\\spidy_vr.ini.", true);
+    ImGui::SetCursorScreenPos(ImVec2(base.x, std::max(columnY[0], columnY[1]) - gap));
+    ImGui::Dummy(ImVec2(width, S(6)));
+    ImGui::EndChild();
+}
+
+// --- Profiles ----------------------------------------------------------------------
+
+void App::refreshProfiles() {
+    profiles_ = savedProfiles();
+    tabOnly_ = loadTabOnly();
+    profilesStale_ = false;
+}
+
+App::ProfileState App::profileState() {
+    namespace text = spidy::launcher;
+    if (profilesStale_)
+        refreshProfiles();
+    const text::PlaySettings now = playSettings();
+    // The profile these settings are: the one last used or saved while they still are its, else the first
+    // that holds them all.
+    ProfileState state;
+    for (const auto& saved : profiles_)
+        if (saved.name == settings_.profile)
+            state.remembered = &saved;
+    if (state.remembered && text::profileMatches(state.remembered->profile, now))
+        state.current = state.remembered;
+    for (const auto& saved : profiles_)
+        if (!state.current && saved.profile.complete() && text::profileMatches(saved.profile, now))
+            state.current = &saved;
+    state.changed = !state.current && state.remembered;
+    return state;
+}
+
+void App::profileStatus(std::string message, bool warning) {
+    profileStatus_ = std::move(message);
+    profileWarning_ = warning;
+    profileStatusUntil_ = ImGui::GetTime() + 10;
+}
+
+bool App::keepProfile(const Profile& profile) {
+    profilesStale_ = true;
+    if (saveProfile(profile.name, spidy::launcher::profileText(profile, kVersion)))
+        return true;
+    profileStatus("Spidy could not save the profile in " + narrow(profilesFolder()) + ".", true);
+    return false;
+}
+
+void App::useProfile(const Profile& profile, const std::string& name) {
+    namespace text = spidy::launcher;
+    text::PlaySettings settings = playSettings();
+    // Previous settings themselves: back to what was used before, and what is used now takes their place,
+    // to switch back with.
+    const bool previous = name == kPreviousProfile;
+    std::string message = previous ? "Back to your previous settings." : "Using " + name + ".";
+    const bool held = std::any_of(profiles_.begin(), profiles_.end(), [&](const SavedProfile& saved) {
+        return saved.profile.complete() && text::profileMatches(saved.profile, settings);
+    });
+    if (!held && !text::profileMatches(profile, settings)) {
+        if (!keepProfile(text::profileOf(settings, kPreviousProfile)))
+            return;
+        message += previous ? " What you had is Previous settings now."
+                            : std::string(" What you had is kept as ") + kPreviousProfile + ".";
+    }
+    text::applyProfile(profile, settings);
+    settings_.options = settings.options;
+    // Previous settings are no profile to save changes to.
+    settings_.profile = previous ? std::string() : name;
+    save();
+    if (!(settings.tab == tabOnly_)) {
+        if (!saveTabOnly(settings.tab)) {
+            profileStatus("Spidy could not save the SPIDY VR tab's own settings of " + name + ".", true);
+            return;
+        }
+        tabOnly_ = settings.tab;
+    }
+    profileStatus(message);
+}
+
+void App::openImport(std::string_view text, const std::string& fallbackName, const std::string& source) {
+    auto profile = spidy::launcher::readProfile(text);
+    tab_ = Tab::options;
+    if (!profile) {
+        profileStatus(source + " holds no Spidy profile.", true);
+        return;
+    }
+    // Shared while it was kept as the settings before another profile: the next profile used would
+    // replace it.
+    std::string name = spidy::launcher::profileName(profile->name.empty() ? fallbackName : profile->name);
+    if (spidy::launcher::profileFileName(name).empty() || _stricmp(name.c_str(), kPreviousProfile) == 0)
+        name = "Shared profile";
+    std::snprintf(profileName_.data(), profileName_.size(), "%s", name.c_str());
+    importing_ = std::move(profile);
+    wantImport_ = true;
+}
+
+void App::importFile(const std::wstring& path) {
+    const std::filesystem::path file(path);
+    openImport(readTextFile(path), narrow(file.stem().wstring()), narrow(file.filename().wstring()));
+}
+
+void App::profileCard(float width) {
+    namespace text = spidy::launcher;
+    const ProfileState state = profileState();
+    const SavedProfile* current = state.current;
+    const SavedProfile* remembered = state.remembered;
+    const bool changed = state.changed;
+    const text::PlaySettings now = playSettings();
+    const bool status = ImGui::GetTime() < profileStatusUntil_;
+    const std::string help =
+        status    ? profileStatus_
+        : changed ? "Changed since you used " + remembered->name + ". Save changes keeps them in it."
+                  : std::string("Save, switch and share sets of these options: copy yours into a Discord message, "
+                                "paste someone else's, or drop a .spidy file on this window.");
+    const std::string preview = current   ? current->name
+                                : changed ? remembered->name + "*"
+                                          : std::string("None");
+    enum class Action { none, use, saveChanges, saveAs, copy, exportFile, paste, importFile, remove, folder };
+    Action action = Action::none;
+    std::optional<SavedProfile> chosen;
+    const auto section = [&](const char* name) {
+        ImGui::PushFont(fonts_.kicker, 12.5f);
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+        ImGui::SeparatorText(upper(name).c_str());
+        ImGui::PopStyleColor();
+        ImGui::PopFont();
+    };
+    if (beginCard("##profile", ImVec2(width, 0), ImGuiChildFlags_AutoResizeY)) {
+        const float resetWidth = S(170);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), 0));
+        cardTitle("Profile", resetWidth);
+        if (button("Reset options", resetWidth)) {
+            // Your body's measurements are not options: they stay.
+            auto& o = settings_.options;
+            const SessionOptions kept = o;
+            o = SessionOptions{};
+            o.eyeHeightMm = kept.eyeHeightMm;
+            o.armLengthMm = kept.armLengthMm;
+            o.calibrationPrompt = kept.calibrationPrompt;
+            save();
+            // And those spidy_vr.ini keeps.
+            if (!(tabOnly_ == spidy::vr_settings::Values{})) {
+                if (saveTabOnly({}))
+                    tabOnly_ = {};
+                else
+                    profileStatus("Spidy could not reset the settings in %APPDATA%\\Spidy\\spidy_vr.ini.",
+                                  true);
+            }
+        }
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            tip("Every option here back to Spidy's own; your body calibration stays.");
+        ImGui::Dummy(ImVec2(0, S(10)));
+        ImGui::PopStyleVar();
+        ImGui::SetNextItemWidth(S(280));
+        ImGui::PushFont(fonts_.semibold, 15);
+        if (ImGui::BeginCombo("##profile", preview.c_str(), ImGuiComboFlags_HeightLargest)) {
+            // Profiles put in the folder meanwhile show.
+            if (ImGui::IsWindowAppearing())
+                profilesStale_ = true;
+            // The card has no space between its rows; a menu does.
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), S(7)));
+            section("Your profiles");
+            if (profiles_.empty()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+                ImGui::TextUnformatted("None yet. Save these options as one.");
+                ImGui::PopStyleColor();
+            }
+            for (const auto& saved : profiles_) {
+                ImGui::PushID(saved.name.c_str());
+                if (ImGui::Selectable(saved.name.c_str(), &saved == current)) {
+                    action = Action::use;
+                    chosen = saved;
+                }
+                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort)) {
+                    const auto changes = text::profileChanges(saved.profile, now);
+                    std::string lines = changes.empty() ? "These options." : "Using it changes:";
+                    for (size_t i = 0; i < changes.size() && i < 12; ++i)
+                        lines += "\n" + changes[i].setting + "   " + changes[i].from + "  \xE2\x86\x92  " +
+                                 changes[i].to;
+                    if (changes.size() > 12)
+                        lines += format("\nand %d more.", static_cast<int>(changes.size() - 12));
+                    tip(lines.c_str());
+                }
+                ImGui::PopID();
+            }
+            if (changed && ImGui::Selectable(("Save changes to " + remembered->name).c_str()))
+                action = Action::saveChanges;
+            if (ImGui::Selectable("Save as a profile..."))
+                action = Action::saveAs;
+            section("Share yours");
+            if (ImGui::Selectable("Copy to share"))
+                action = Action::copy;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                tip("Copies these options as text: paste it into a Discord message, say.");
+            if (ImGui::Selectable("Export a file..."))
+                action = Action::exportFile;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                tip("Saves these options as a .spidy file to send.");
+            section("Use someone else's");
+            if (ImGui::Selectable("Paste a profile"))
+                action = Action::paste;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                tip("One copied from a Discord message, say. You see what it changes before it does.");
+            if (ImGui::Selectable("Import a file..."))
+                action = Action::importFile;
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+                tip("A .spidy file. Dropping one on this window imports it too.");
+            ImGui::Separator();
+            if (ImGui::BeginMenu("Delete a profile", !profiles_.empty())) {
+                for (const auto& saved : profiles_)
+                    if (ImGui::MenuItem(saved.name.c_str())) {
+                        action = Action::remove;
+                        chosen = saved;
+                    }
+                ImGui::EndMenu();
+            }
+            if (ImGui::Selectable("Open the profiles folder"))
+                action = Action::folder;
+            ImGui::PopStyleVar();
+            ImGui::EndCombo();
+        }
+        ImGui::PopFont();
+        ImGui::SameLine(0, S(18));
+        ImGui::BeginGroup();
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(status && profileWarning_ ? kYellow : kPaperDim));
+        ImGui::PushTextWrapPos(0);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(help.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        ImGui::EndGroup();
+        ImGui::Dummy(ImVec2(0, S(2)));
+    }
+    endCard();
+    // Shared under the name of the profile they are, else none: whoever imports them names them.
+    const std::string name = current ? current->name : std::string();
+    switch (action) {
+    case Action::none: break;
+    case Action::use: useProfile(chosen->profile, chosen->name); break;
+    case Action::saveChanges:
+        if (keepProfile(text::profileOf(now, remembered->name)))
+            profileStatus("Saved " + remembered->name + ".");
+        break;
+    case Action::saveAs: {
+        const std::string suggested = current ? current->name : remembered ? remembered->name : "My settings";
+        std::snprintf(profileName_.data(), profileName_.size(), "%s", suggested.c_str());
+        wantSaveProfile_ = true;
+        break;
+    }
+    case Action::copy:
+        ImGui::SetClipboardText(text::profileMessage(text::profileOf(now, name), kVersion).c_str());
+        profileStatus("Copied. Paste it into a Discord message; others take it with Paste a profile.");
+        break;
+    case Action::exportFile: {
+        const std::string file = text::profileFileName(name.empty() ? "My Spidy settings" : name);
+        if (const auto path = browseProfileDestination(window_, widen(file) + L".spidy")) {
+            const Profile exported = text::profileOf(now, name.empty() ? file : name);
+            if (writeTextFile(*path, text::profileText(exported, kVersion)))
+                profileStatus("Exported " + narrow(std::filesystem::path(*path).filename().wstring()) + ".");
+            else
+                profileStatus("Spidy could not write " + narrow(*path) + ".", true);
+        }
+        break;
+    }
+    case Action::paste: {
+        const char* clipboard = ImGui::GetClipboardText();
+        openImport(clipboard ? clipboard : "", "", "The clipboard");
+        break;
+    }
+    case Action::importFile:
+        if (const auto path = browseForProfile(window_))
+            importFile(*path);
+        break;
+    case Action::remove:
+        if (deleteProfile(chosen->name)) {
+            if (settings_.profile == chosen->name) {
+                settings_.profile.clear();
+                save();
+            }
+            profileStatus("Deleted " + chosen->name + ": it is in the Recycle Bin.");
+        } else {
+            profileStatus("Spidy could not delete " + chosen->name + ".", true);
+        }
+        profilesStale_ = true;
+        break;
+    case Action::folder: openPath(profilesFolder()); break;
+    }
+}
+
+void App::profileModals() {
+    namespace text = spidy::launcher;
+    if (wantSaveProfile_) {
+        ImGui::OpenPopup("Save as a profile");
+        wantSaveProfile_ = false;
+    }
+    if (wantImport_) {
+        ImGui::OpenPopup("Import a profile");
+        wantImport_ = false;
+    }
+    const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize;
+    const auto heading = [&](const char* title, const std::string& message) {
+        misprint(ImGui::GetWindowDrawList(), fonts_.display, S(30), ImGui::GetCursorScreenPos(), col(kPaper),
+                 upper(title).c_str());
+        ImGui::Dummy(ImVec2(0, S(32)));
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+        ImGui::TextWrapped("%s", message.c_str());
+        ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0, S(6)));
+    };
+    // The name the profile is saved under (its file's), and whether Enter was pressed in it.
+    const auto nameField = [&]() -> std::pair<std::string, bool> {
+        if (ImGui::IsWindowAppearing())
+            ImGui::SetKeyboardFocusHere();
+        ImGui::SetNextItemWidth(-FLT_MIN);
+        ImGui::PushFont(fonts_.semibold, 15);
+        const bool enter =
+            ImGui::InputTextWithHint("##name", "Its name", profileName_.data(), profileName_.size(),
+                                     ImGuiInputTextFlags_EnterReturnsTrue);
+        ImGui::PopFont();
+        const std::string file = text::profileFileName(profileName_.data());
+        if (!file.empty() && profileExists(file)) {
+            ImGui::PushStyleColor(ImGuiCol_Text, vec(kYellow));
+            ImGui::TextWrapped("You have a profile of that name: saving replaces it.");
+            ImGui::PopStyleColor();
+        }
+        ImGui::Dummy(ImVec2(0, S(8)));
+        return {file, enter};
+    };
+    const auto primary = [&](const char* label, float width, bool enabled) {
+        ImGui::BeginDisabled(!enabled);
+        const bool clicked = button(label, width, Ink::primary);
+        ImGui::EndDisabled();
+        return clicked;
+    };
+
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(S(480), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(24), S(22)));
+    if (ImGui::BeginPopupModal("Save as a profile", nullptr, flags)) {
+        heading("Save as a profile",
+                "These options under a name: the SPIDY VR tab's settings, its own ones too, and wall "
+                "running. Your graphics options and body calibration stay out of it.");
+        const auto [file, enter] = nameField();
+        const float width = (ImGui::GetContentRegionAvail().x - S(12)) * 0.5f;
+        const bool saving = primary("Save", width, !file.empty()) || (enter && !file.empty());
+        ImGui::SameLine(0, S(12));
+        if (saving) {
+            if (keepProfile(text::profileOf(playSettings(), file))) {
+                settings_.profile = file;
+                save();
+                profileStatus("Saved " + file + ".");
+            }
+            ImGui::CloseCurrentPopup();
+        } else if (button("Cancel", width) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
+
+    ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(S(580), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(24), S(22)));
+    if (ImGui::BeginPopupModal("Import a profile", nullptr, flags)) {
+        bool done = !importing_;
+        if (importing_) {
+            const Profile& profile = *importing_;
+            heading("Import a profile", profile.madeWith.empty()
+                                            ? std::string("A Spidy settings profile. Name it, then save it.")
+                                            : "A Spidy settings profile, saved by Spidy " + profile.madeWith +
+                                                  ". Name it, then save it.");
+            const auto [file, enter] = nameField();
+            const auto changes = text::profileChanges(profile, playSettings());
+            std::string summary = "Your options already are its settings.";
+            if (changes.size() == 1)
+                summary = "Using it changes one of your settings:";
+            else if (changes.size() > 1)
+                summary = format("Using it changes %d of your settings:", static_cast<int>(changes.size()));
+            ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+            ImGui::TextUnformatted(summary.c_str());
+            ImGui::PopStyleColor();
+            if (!changes.empty()) {
+                const float line = ImGui::GetTextLineHeightWithSpacing();
+                const float height = std::min(static_cast<float>(changes.size()), 10.f) * line + S(18);
+                ImGui::PushStyleColor(ImGuiCol_ChildBg, vec(kWell));
+                ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0);
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(12), S(9)));
+                ImGui::BeginChild("##changes", ImVec2(0, height),
+                                  ImGuiChildFlags_AlwaysUseWindowPadding | ImGuiChildFlags_Borders);
+                for (const auto& change : changes) {
+                    ImGui::PushFont(fonts_.semibold, 14);
+                    ImGui::TextUnformatted(change.setting.c_str());
+                    ImGui::PopFont();
+                    ImGui::SameLine(S(220));
+                    ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+                    ImGui::TextUnformatted((change.from + "  \xE2\x86\x92").c_str());
+                    ImGui::PopStyleColor();
+                    ImGui::SameLine();
+                    ImGui::PushStyleColor(ImGuiCol_Text, vec(kYellow));
+                    ImGui::TextUnformatted(change.to.c_str());
+                    ImGui::PopStyleColor();
+                }
+                ImGui::EndChild();
+                ImGui::PopStyleVar(2);
+                ImGui::PopStyleColor();
+            }
+            if (!profile.complete()) {
+                ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
+                const int held = static_cast<int>(profile.count());
+                const int all = static_cast<int>(profile.values.size());
+                ImGui::TextWrapped("It has %d of the %d settings a profile holds; the rest stay as they are.",
+                                   held, all);
+                ImGui::PopStyleColor();
+            }
+            ImGui::Dummy(ImVec2(0, S(8)));
+            const float width = (ImGui::GetContentRegionAvail().x - S(24)) / 3;
+            const bool running = session_.running();
+            const bool use = primary("Save and use", width, !file.empty() && !running) ||
+                             (enter && !file.empty() && !running);
+            if (running && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                tip("Stop VR first: a session keeps the options it started with.");
+            ImGui::SameLine(0, S(12));
+            ImGui::BeginDisabled(file.empty());
+            const bool keep = button("Save only", width);
+            ImGui::EndDisabled();
+            ImGui::SameLine(0, S(12));
+            const bool cancel = button("Cancel", width) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+            Profile named = profile;
+            named.name = file;
+            if (use && keepProfile(named))
+                useProfile(named, file);
+            else if (keep && keepProfile(named))
+                profileStatus("Saved " + file + ": it is in your profiles now.");
+            done = use || keep || cancel;
+        }
+        if (done) {
+            importing_.reset();
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar();
 }
 
 void App::controls(ImVec2 origin, ImVec2 size) {
@@ -1459,7 +2492,11 @@ void App::controls(ImVec2 origin, ImVec2 size) {
           {"Menu button", "Pause; there SWITCH TO GAME SCREEN plays the game as it is, on a 3D screen, and VR "
                           "settings are in Settings > SPIDY VR"},
           {"Both sticks held in", "Pause too: under SteamVR a Quest's menu button opens SteamVR's dashboard"},
-          {"X", "Game menu: map, suits, skills"}}},
+          {"X", "Game menu: map, suits, skills. While the game asks for its X, it is that X"},
+          {"A button the game shows", "Press the one of that name: A, B, X and Y as they are, your left "
+                                      "trigger its LT or LB, your right trigger its RT or RB, the stick "
+                                      "clicks its L3 and R3, the right stick pushed its D-pad. While it asks "
+                                      "for X, a punch is that X"}}},
         {"MENUS AND CUTSCENES",
          {{"Left stick", "Move through menus (they show on a screen in the headset)"},
           {"A  /  B", "Select  /  Back"},
@@ -1472,15 +2509,31 @@ void App::controls(ImVec2 origin, ImVec2 size) {
           {"D-pad", "The game's own D-pad: down heals. The right stick's down and up work as above"},
           {"Bumpers", "Not used: the triggers and grips are your webs"}}},
     };
-    const float gap = S(16);
+    const float gap = S(18);
     float columnY[2] = {origin.y, origin.y};
     ImGui::SetCursorScreenPos(origin);
     ImGui::BeginChild("##controlsScroll", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), 0));
     const ImVec2 base = ImGui::GetCursorScreenPos();
-    const float contentWidth = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - S(4);
+    const float contentWidth = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - S(6);
     const float columnWidth = (contentWidth - gap) * 0.5f;
     columnY[0] = columnY[1] = base.y;
+    // The README's picture of them first, as many pixels wide as it is drawn (never wider than it is), then each
+    // control in words.
+    if (controlsPicture_.texture && controlsPicture_.size.x > 0) {
+        const float width = std::floor(std::min(contentWidth, controlsPicture_.size.x));
+        const float height = std::round(width * controlsPicture_.size.y / controlsPicture_.size.x);
+        if (const ImTextureID texture = controlsPicture_.texture(static_cast<int>(width));
+            texture != ImTextureID_Invalid) {
+            auto* draw = ImGui::GetWindowDrawList();
+            const ImVec2 min(std::round(base.x), std::round(base.y)), max(min.x + width, min.y + height);
+            draw->AddImage(ImTextureRef(texture), min, max);
+            draw->AddRect(min, max, col(kLine));
+            ImGui::SetCursorScreenPos(min);
+            ImGui::Dummy(ImVec2(width, height));
+            columnY[0] = columnY[1] = max.y + gap;
+        }
+    }
     for (int g = 0; g < static_cast<int>(std::size(groups)); ++g) {
         const int column = g % 2;
         ImGui::SetCursorScreenPos(ImVec2(base.x + column * (columnWidth + gap), columnY[column]));
@@ -1489,19 +2542,22 @@ void App::controls(ImVec2 origin, ImVec2 size) {
             cardTitle(groups[g].title);
             ImGui::Dummy(ImVec2(0, S(8)));
             auto* draw = ImGui::GetWindowDrawList();
-            const float keyWidth = S(176);
+            const float keyWidth = S(180), keySize = S(14.5f), actionSize = S(14.5f);
             for (const auto& entry : groups[g].entries) {
                 const ImVec2 at = ImGui::GetCursorScreenPos();
                 const float width = ImGui::GetContentRegionAvail().x;
-                const ImVec2 keySize = measure(fonts_.semibold, S(13), entry.control, keyWidth - S(16));
-                const ImVec2 actionSize = measure(fonts_.body, S(14), entry.action, width - keyWidth - S(12));
-                const float height = std::max(keySize.y + S(10), actionSize.y) + S(10);
-                draw->AddRectFilled(at, ImVec2(at.x + std::min(keySize.x + S(16), keyWidth), at.y + keySize.y + S(10)),
-                                    col(kPanelHigh), S(6));
-                draw->AddText(fonts_.semibold, S(13), ImVec2(at.x + S(8), at.y + S(5)), col(kText), entry.control, nullptr,
+                // The control as a key cap in capitals, what it does beside it.
+                const std::string key = upper(entry.control);
+                const ImVec2 keyExtent = measure(fonts_.label, keySize, key.c_str(), keyWidth - S(16));
+                const ImVec2 actionExtent = measure(fonts_.body, actionSize, entry.action, width - keyWidth - S(14));
+                const float height = std::max(keyExtent.y + S(10), actionExtent.y) + S(12);
+                const ImVec2 capEnd(at.x + std::min(keyExtent.x + S(16), keyWidth), at.y + keyExtent.y + S(10));
+                draw->AddRectFilled(at, capEnd, col(kSurfaceHigh), S(4));
+                draw->AddRect(at, capEnd, col(kLine), S(4), 0, S(1));
+                draw->AddText(fonts_.label, keySize, ImVec2(at.x + S(8), at.y + S(5)), col(kPaper), key.c_str(), nullptr,
                               keyWidth - S(16));
-                draw->AddText(fonts_.body, S(14), ImVec2(at.x + keyWidth + S(12), at.y + S(3)), col({200, 205, 216}),
-                              entry.action, nullptr, width - keyWidth - S(12));
+                draw->AddText(fonts_.body, actionSize, ImVec2(at.x + keyWidth + S(14), at.y + S(4)), col(kLogText),
+                              entry.action, nullptr, width - keyWidth - S(14));
                 ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height));
                 ImGui::Dummy(ImVec2(width, 0));
             }
@@ -1513,9 +2569,9 @@ void App::controls(ImVec2 origin, ImVec2 size) {
     const float tipsY = std::max(columnY[0], columnY[1]);
     ImGui::SetCursorScreenPos(ImVec2(base.x, tipsY));
     if (beginCard("##tips", ImVec2(contentWidth, 0), ImGuiChildFlags_AutoResizeY)) {
-        cardTitle("GOOD TO KNOW");
+        cardTitle("Good to know");
         ImGui::Dummy(ImVec2(0, S(4)));
-        ImGui::PushStyleColor(ImGuiCol_Text, vec({200, 205, 216}));
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(kLogText));
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted("Start the game from Spidy, with the game closed: Spidy then gives it the larger render "
                                "memory VR needs. Attached to a game that is already running, VR works but may break up.");
@@ -1530,9 +2586,10 @@ void App::controls(ImVec2 origin, ImVec2 size) {
                                "hold, a faint dashed ring where it would hold in open air, a red cross where it would "
                                "miss, and a turning ring of three arcs around a prop or thug it would catch. The marker "
                                "tightens as you squeeze the grip. AIM MARKERS in Settings > SPIDY VR, or in "
-                               "the options here, hides them.");
+                               "the launcher's options, hides them.");
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
+        ImGui::Dummy(ImVec2(0, S(4)));
     }
     endCard();
     ImGui::Dummy(ImVec2(0, S(4)));
@@ -1541,105 +2598,171 @@ void App::controls(ImVec2 origin, ImVec2 size) {
 }
 
 void App::about(ImVec2 origin, ImVec2 size) {
-    const float gap = S(16);
-    const float leftWidth = (size.x - gap) * 0.56f, rightWidth = size.x - gap - leftWidth;
     ImGui::SetCursorScreenPos(origin);
+    ImGui::BeginChild("##aboutScroll", size, ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    const ImVec2 base = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - S(6);
+    const float gap = S(18);
+    const float rightWidth = std::clamp(width * 0.42f, S(360), S(480));
+    const float leftWidth = width - gap - rightWidth;
+    ImGui::SetCursorScreenPos(base);
     if (beginCard("##about", ImVec2(leftWidth, 0), ImGuiChildFlags_AutoResizeY)) {
         auto* draw = ImGui::GetWindowDrawList();
         const ImVec2 at = ImGui::GetCursorScreenPos();
-        badge(draw, ImVec2(at.x + S(34), at.y + S(36)), S(32));
-        draw->AddText(fonts_.title, S(30), ImVec2(at.x + S(84), at.y + S(6)), col(kText), "Spidy");
-        draw->AddText(fonts_.body, S(15), ImVec2(at.x + S(84), at.y + S(46)), col(kMuted), "Created by");
-        draw->AddText(fonts_.semibold, S(15), ImVec2(at.x + S(84) + measure(fonts_.body, S(15), "Created by ").x, at.y + S(46)),
-                      col(kText), kAuthor);
-        ImGui::Dummy(ImVec2(0, S(86)));
-        ImGui::PushStyleColor(ImGuiCol_Text, vec({200, 205, 216}));
+        badge(draw, ImVec2(at.x + S(34), at.y + S(36)), S(34));
+        wordmark(draw, ImVec2(at.x + S(86), at.y - S(2)), S(52));
+        const float kicker = S(13.5f);
+        spacedText(draw, fonts_.kicker, kicker, ImVec2(at.x + S(88), at.y + S(52)), col(kPaperDim), "CREATED BY",
+                   0.14f);
+        spacedText(draw, fonts_.kicker, kicker,
+                   ImVec2(at.x + S(88) + spacedWidth(fonts_.kicker, kicker, "CREATED BY ", 0.14f), at.y + S(52)),
+                   col(kPaper), upper(kAuthor).c_str(), 0.14f);
+        ImGui::Dummy(ImVec2(0, S(78)));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), S(10)));
+        ImGui::PushStyleColor(ImGuiCol_Text, vec(kLogText));
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted("Spidy puts you inside Marvel's Spider-Man Remastered: your head is the camera, each hand "
                                "shoots its own web, and you swing, zip and throw with your own arms.");
-        ImGui::Dummy(ImVec2(0, S(8)));
         ImGui::TextUnformatted("Spidy changes nothing in the game's folder. It attaches to the game while it runs and "
                                "puts back what it changed when VR stops.");
-        ImGui::Dummy(ImVec2(0, S(8)));
         ImGui::TextUnformatted("Sharing Spidy? Share the original zip with this credit intact, so players get "
                                "working files and know where to find updates.");
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
-        ImGui::Dummy(ImVec2(0, S(10)));
+        ImGui::Dummy(ImVec2(0, S(2)));
         ImGui::PushStyleColor(ImGuiCol_Text, vec(kFaint));
         ImGui::PushTextWrapPos(0);
         ImGui::TextUnformatted("A free fan project, not affiliated with or endorsed by Insomniac Games, Sony Interactive "
                                "Entertainment, Marvel or Valve. You need your own copy of the game on Steam.");
-        ImGui::Dummy(ImVec2(0, S(8)));
-        ImGui::Text("Spidy %s. Built with the OpenXR loader (Apache 2.0), MinHook (BSD), Dear ImGui (MIT) and Python (PSF).",
+        ImGui::Text("Spidy %s. Built with the OpenXR loader (Apache 2.0), MinHook (BSD), Dear ImGui (MIT), Python (PSF) "
+                    "and the Barlow and Comic Neue fonts (SIL OFL).",
                     kVersion);
         ImGui::PopTextWrapPos();
         ImGui::PopStyleColor();
-        ImGui::Dummy(ImVec2(0, S(6)));
         if (link("Third-party notices") && !scan_.root.empty())
             openPath((std::filesystem::path(scan_.root) / L"THIRD_PARTY_NOTICES.md").wstring());
-        ImGui::Dummy(ImVec2(0, S(4)));
-    }
-    endCard();
-
-    const float x = origin.x + leftWidth + gap;
-    ImGui::SetCursorScreenPos(ImVec2(x, origin.y));
-    if (beginCard("##support", ImVec2(rightWidth, 0), ImGuiChildFlags_AutoResizeY)) {
-        cardTitle("SUPPORT SPIDY");
-        ImGui::Dummy(ImVec2(0, S(4)));
-        ImGui::PushStyleColor(ImGuiCol_Text, vec({200, 205, 216}));
-        ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted("Spidy is free. It is built with a lot of AI help, and those tokens aren't free. If you "
-                               "enjoy swinging through the city in VR, a tip on Ko-fi keeps the updates coming.");
-        ImGui::PopTextWrapPos();
-        ImGui::PopStyleColor();
-        ImGui::Dummy(ImVec2(0, S(10)));
-        if (pillButton("##kofiAbout", kHeart, "Support Ilya on Ko-fi", col(kKofi), col(kKofiHover), col(kWhite),
-                       ImVec2(ImGui::GetContentRegionAvail().x, S(46)), fonts_.bold, 16))
-            openUrl(kKofiUrl);
+        ImGui::PopStyleVar();
         ImGui::Dummy(ImVec2(0, S(2)));
-        ImGui::PushStyleColor(ImGuiCol_Text, vec(kFaint));
-        ImGui::TextUnformatted("ko-fi.com/ilyamezerowsky");
-        ImGui::PopStyleColor();
     }
     endCard();
-    const float nextY = ImGui::GetItemRectMax().y + gap;
-    ImGui::SetCursorScreenPos(ImVec2(x, nextY));
-    if (beginCard("##pc", ImVec2(rightWidth, 0), ImGuiChildFlags_AutoResizeY)) {
-        cardTitle("ON THIS PC");
-        ImGui::Dummy(ImVec2(0, S(4)));
+    ImGui::SetCursorScreenPos(ImVec2(base.x, ImGui::GetItemRectMax().y + gap));
+    if (beginCard("##pc", ImVec2(leftWidth, 0), ImGuiChildFlags_AutoResizeY)) {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(8), S(8)));
-        const float width = ImGui::GetContentRegionAvail().x;
-        if (secondaryButton(fonts_.icons ? "  Add desktop and Start menu shortcuts" : "Add desktop and Start menu shortcuts",
-                            width)) {
+        cardTitle("On this PC");
+        const float buttonWidth = ImGui::GetContentRegionAvail().x;
+        if (button("Add desktop and Start menu shortcuts", buttonWidth, Ink::plain, kShortcut)) {
             std::string error;
             shortcutMessage_ = createShortcuts(error) ? "Shortcuts added: look for Spidy VR." : error;
             settings_.shortcutsAsked = true;
             save();
         }
-        if (secondaryButton(fonts_.icons ? "  Open the reports folder" : "Open the reports folder", width) &&
-            !scan_.root.empty())
+        if (button("Open the reports folder", buttonWidth, Ink::plain, kFolder) && !scan_.root.empty())
             openPath((std::filesystem::path(scan_.root) / L"reports").wstring());
-        if (secondaryButton(fonts_.icons ? "  Open the Spidy folder" : "Open the Spidy folder", width) &&
-            !scan_.root.empty())
+        if (button("Open the Spidy folder", buttonWidth, Ink::plain, kFolderOpen) && !scan_.root.empty())
             openPath(scan_.root);
         ImGui::PopStyleVar();
         if (!shortcutMessage_.empty()) {
-            ImGui::PushStyleColor(ImGuiCol_Text, vec(kMuted));
+            ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
             ImGui::TextWrapped("%s", shortcutMessage_.c_str());
             ImGui::PopStyleColor();
         }
+        ImGui::Dummy(ImVec2(0, S(2)));
     }
     endCard();
-    ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetItemRectMax().y + gap));
-    updatesCard(rightWidth);
+    ImGui::SetCursorScreenPos(ImVec2(base.x, ImGui::GetItemRectMax().y + gap));
+    updatesCard(leftWidth);
+    // Right: Ko-fi and the Discord, as the README has them.
+    ImGui::SetCursorScreenPos(ImVec2(base.x + leftWidth + gap, base.y));
+    ImGui::BeginGroup();
+    supportCards(rightWidth);
+    ImGui::EndGroup();
+    ImGui::EndChild();
+}
+
+void App::supportCards(float width) {
+    struct Card {
+        const char* id;
+        Rgb accent, dots;
+        const char* kicker;
+        const char* lines[2];
+        Caption paper;
+        const char* words;
+        const char* loud;
+        const char* address;
+        const char* url;
+        bool tipJar; // keylined in its yellow, its address a button with a heart
+    };
+    // The README's two cards, dark as the other cards; the tip jar in yellow, as in the header (the two reasons
+    // for a tip are Ilya's).
+    const Card cards[] = {
+        {"##kofiCard", kYellow, kWarmDots, "Spidy is free. The AI tokens are not.", {"Buy me", "a coffee"},
+         Caption::narrator, "Your tip pays for updates.", "And the next full VR conversion.",
+         "ko-fi.com/ilyamezerowsky", kKofiUrl, true},
+        {"##discordCard", kAccentHover, kDotsStrong, "Where the players are", {"Join the", "Discord"},
+         Caption::narrator, "Release news, help and clips.", "Come say hi.", "discord.gg/x27ZXDpdNt", kDiscordUrl,
+         false},
+    };
+    for (const auto& card : cards) {
+        auto* draw = ImGui::GetWindowDrawList();
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float pad = S(22), kickerSize = S(13.5f), headSize = S(42), addressSize = S(16);
+        const float captionWidth = width - pad * 2;
+        // Measured first, drawn after: the card is as tall as what it holds.
+        const float captionHeight = captionBox(nullptr, at, captionWidth, card.words, card.paper, card.loud);
+        const float height = pad + kickerSize + S(12) + headSize * 1.7f + S(14) + captionHeight + S(18) +
+                             addressSize + S(16) + pad;
+        const ImVec2 end(at.x + width, at.y + height);
+        const bool clicked = ImGui::InvisibleButton(card.id, ImVec2(width, height));
+        handCursor();
+        const bool hovered = ImGui::IsItemHovered();
+        draw->AddRectFilled(at, end, col(hovered ? kSurfaceHigh : kSurface));
+        const float reach = width * 0.7f;
+        halftone(draw, ImVec2(end.x - reach, at.y + S(2)), ImVec2(end.x - S(2), end.y - S(2)), S(10), col(card.dots),
+                 [&](ImVec2 p) { return 0.9f - std::hypot(end.x - p.x, end.y - p.y) / reach; });
+        if (card.tipJar)
+            draw->AddRect(at, end, col(kYellow), 0, 0, S(1.5f));
+        else
+            draw->AddRect(at, end, col(hovered ? kFaint : kLine));
+        float y = at.y + pad;
+        // The kicker after a slash in the card's colour, the headline's second line in it.
+        slanted(draw, ImVec2(at.x + pad, y + kickerSize * 0.18f), ImVec2(at.x + pad + S(4), y + kickerSize * 0.86f),
+                col(card.accent));
+        spacedText(draw, fonts_.kicker, kickerSize, ImVec2(at.x + pad + S(14), y), col(kPaperDim),
+                   upper(card.kicker).c_str(), 0.12f);
+        y += kickerSize + S(12);
+        // The misprint on the white line only: on a coloured one its ghosts shimmer.
+        misprint(draw, fonts_.display, headSize, ImVec2(at.x + pad, y), col(kPaper), upper(card.lines[0]).c_str());
+        draw->AddText(fonts_.display, headSize, ImVec2(at.x + pad, y + headSize * 0.82f), col(card.accent),
+                      upper(card.lines[1]).c_str());
+        y += headSize * 1.7f + S(14);
+        captionBox(draw, ImVec2(at.x + pad, y), captionWidth, card.words, card.paper, card.loud);
+        y += captionHeight + S(18);
+        // Its address as a button, at the right.
+        const char* heart = card.tipJar && fonts_.icons ? kHeart : nullptr;
+        const float heartWidth = heart ? measure(fonts_.label, addressSize, heart).x + S(8) : 0;
+        const float addressWidth = measure(fonts_.label, addressSize, card.address).x + heartWidth + S(32);
+        const ImVec2 pill(end.x - pad - addressWidth, y), pillEnd(end.x - pad, y + addressSize + S(16));
+        const ImU32 lettering = col(card.tipJar ? kYellow : kPaper);
+        draw->AddRectFilled(pill, pillEnd, col(hovered ? kSurfaceHover : kSurfaceHigh), S(4));
+        draw->AddRect(pill, pillEnd, card.tipJar ? col(kYellow) : col(hovered ? kFaint : kLine), S(4), 0,
+                      S(card.tipJar ? 1.5f : 1));
+        if (heart)
+            draw->AddText(fonts_.label, addressSize, ImVec2(pill.x + S(16), pill.y + S(7)), lettering, heart);
+        draw->AddText(fonts_.label, addressSize, ImVec2(pill.x + S(16) + heartWidth, pill.y + S(8)), lettering,
+                      card.address);
+        if (clicked)
+            openUrl(card.url);
+        ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + height + S(18)));
+    }
+    ImGui::Dummy(ImVec2(width, 0));
 }
 
 void App::updatesCard(float width) {
     if (!beginCard("##updates", ImVec2(width, 0), ImGuiChildFlags_AutoResizeY))
         return endCard();
-    cardTitle("UPDATES");
-    ImGui::Dummy(ImVec2(0, S(4)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), S(8)));
+    cardTitle("Updates");
+    ImGui::PopStyleVar();
     const auto& release = update_.release;
     const bool available = release && (update_.state == UpdateState::available ||
                                        update_.state == UpdateState::installFailed);
@@ -1660,45 +2783,41 @@ void App::updatesCard(float width) {
     case UpdateState::installed: status = format("Updating to Spidy %s.", release->version.c_str()); break;
     case UpdateState::installFailed: status = "The update failed. " + update_.message; break;
     }
-    ImGui::PushStyleColor(ImGuiCol_Text, vec({200, 205, 216}));
+    ImGui::PushStyleColor(ImGuiCol_Text, vec(kLogText));
     ImGui::TextWrapped("%s", status.c_str());
     ImGui::PopStyleColor();
-    ImGui::Dummy(ImVec2(0, S(10)));
+    ImGui::Dummy(ImVec2(0, S(8)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10), 0));
-    option("Check when Spidy starts", "Asks GitHub for a newer Spidy. Updating waits for your click.", S(40), [&] {
+    option("Check when Spidy starts", "Asks GitHub for a newer Spidy. Updating waits for your click.", S(42), [&] {
         if (toggle("##updateCheck", &settings_.updateCheck))
             save();
     });
     ImGui::PopStyleVar();
-    const float half = (ImGui::GetContentRegionAvail().x - S(8)) * 0.5f;
+    const float half = (ImGui::GetContentRegionAvail().x - S(10)) * 0.5f;
     if (available && !installFolder_.empty()) {
         // The Play tab's banner shows how it goes.
         const std::string blocker = updateBlocker();
         ImGui::BeginDisabled(!blocker.empty());
-        ImGui::PushStyleColor(ImGuiCol_Button, vec(kBlue));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec({96, 155, 255}));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, vec({45, 110, 220}));
-        if (secondaryButton("Update now", half)) {
+        if (button("Update now", half, Ink::primary)) {
             updateLater_ = false;
             tab_ = Tab::play;
             updater_.install();
         }
-        ImGui::PopStyleColor(3);
         ImGui::EndDisabled();
         if (!blocker.empty() && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("%s", blocker.c_str());
+            tip(blocker.c_str());
     } else {
         ImGui::BeginDisabled(updater_.busy() || update_.state == UpdateState::installed);
-        if (secondaryButton(fonts_.icons ? (std::string(kRefresh) + "  Check now").c_str() : "Check now", half)) {
+        if (button("Check now", half, Ink::plain, kRefresh)) {
             updateLater_ = false;
             updater_.check();
         }
         ImGui::EndDisabled();
     }
-    ImGui::SameLine(0, S(8));
-    if (secondaryButton(fonts_.icons ? (std::string(kOpen) + "  All releases").c_str() : "All releases", half))
+    ImGui::SameLine(0, S(10));
+    if (button("All releases", half, Ink::plain, kOpen))
         openUrl(kReleasesUrl);
-    ImGui::Dummy(ImVec2(0, S(2)));
+    ImGui::Dummy(ImVec2(0, S(4)));
     endCard();
 }
 
@@ -1719,28 +2838,23 @@ void App::modals() {
     const auto dialog = [&](const char* name, const std::string& message, const char* yes, const char* no) -> int {
         int answer = -1;
         ImGui::SetNextWindowPos(center, ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(S(460), 0));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(22), S(20)));
+        ImGui::SetNextWindowSize(ImVec2(S(480), 0));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(24), S(22)));
         if (ImGui::BeginPopupModal(name, nullptr,
                                    ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
                                        ImGuiWindowFlags_AlwaysAutoResize)) {
-            ImGui::PushFont(fonts_.bold, 18);
-            ImGui::TextUnformatted(name);
-            ImGui::PopFont();
-            ImGui::Dummy(ImVec2(0, S(2)));
-            ImGui::PushStyleColor(ImGuiCol_Text, vec({200, 205, 216}));
+            misprint(ImGui::GetWindowDrawList(), fonts_.display, S(30), ImGui::GetCursorScreenPos(), col(kPaper),
+                     upper(name).c_str());
+            ImGui::Dummy(ImVec2(0, S(32)));
+            ImGui::PushStyleColor(ImGuiCol_Text, vec(kPaperDim));
             ImGui::TextWrapped("%s", message.c_str());
             ImGui::PopStyleColor();
-            ImGui::Dummy(ImVec2(0, S(8)));
-            const float width = (ImGui::GetContentRegionAvail().x - S(10)) * 0.5f;
-            ImGui::PushStyleColor(ImGuiCol_Button, vec(kRed));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, vec(kRedHover));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, vec({200, 30, 38}));
-            if (secondaryButton(yes, width))
+            ImGui::Dummy(ImVec2(0, S(10)));
+            const float width = (ImGui::GetContentRegionAvail().x - S(12)) * 0.5f;
+            if (button(yes, width, Ink::primary))
                 answer = 1;
-            ImGui::PopStyleColor(3);
-            ImGui::SameLine(0, S(10));
-            if (secondaryButton(no, width) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+            ImGui::SameLine(0, S(12));
+            if (button(no, width) || ImGui::IsKeyPressed(ImGuiKey_Escape))
                 answer = 0;
             if (answer >= 0)
                 ImGui::CloseCurrentPopup();
@@ -1778,6 +2892,7 @@ void App::modals() {
                    "Close and start VR", "Not now") == 1)
             start(true);
     }
+    profileModals();
 }
 
 } // namespace launcher

@@ -79,9 +79,9 @@ one **START VR** button.
 - **You are Spider-Man.** Look down and see his body; his arms and hands
   follow your controllers, open, in a fist or in the web-shooting pose. A quick
   T-pose the first time sizes him to your height and arm length.
-- **The game's prompts work in VR.** Wherever the game asks for a button, look
-  at the thing and press Y. A prompt that spells out a button names the VR
-  control instead.
+- **The game's prompts work in VR.** Press the button the game shows: X is its
+  X, your triggers its LT, LB, RT and RB, the stick clicks its L3 and R3, the
+  right stick its D-pad. While it asks for X, a punch is that X.
 - **VR settings in the game's menu.** A SPIDY VR tab in the game's own
   Settings for aim markers, snap or smooth turning, vibration, swing speed,
   how heavy you swing, screen size, the HUD and more. Changes apply at once.
@@ -174,7 +174,7 @@ Keep the game window in front on the desktop: the game pauses behind other
 windows. If the headset shows a still picture, click the game window once.
 
 <p align="center">
-  <img src="docs/images/launcher.png" alt="Spidy Launcher: checks for the game, VR runtime, headset and memory, VR options, and START VR" width="820">
+  <img src="docs/images/launcher.png" alt="Spidy Launcher's Play tab: Ready, the three steps of a session (headset, game, play) and START VR; the checks of this PC (the game, the VR runtime, the headset, Windows and Spidy's files) and the session log. Its other tabs hold the options, the controls and Spidy's links." width="820">
 </p>
 
 <details>
@@ -186,7 +186,7 @@ windows. If the headset shows a still picture, click the game window once.
 - Starts the game with the larger render memory VR needs, in a small window that
   saves GPU time, without frame generation, vertical sync or ray-traced reflections, and puts your settings back afterwards.
 - Gives each eye the game's own anti-aliasing and upscaling (*Upscaling* in its options; the game's DLSS setting does not reach the headset), and shows your left eye in the game window while you are in VR.
-- Remembers your options, and saves a report of every session in `reports\`.
+- Remembers your options (its Options tab, with profiles to save and share), and saves a report of every session in `reports\`.
 - Offers each new Spidy release when it starts, and updates itself in place with one click.
 
 </details>
@@ -196,7 +196,7 @@ Spidy changes nothing in the game's folder.
 ## Controls
 
 <p align="center">
-  <a href="docs/images/readme/controls-quest3.jpg"><img src="docs/images/readme/controls-quest3.jpg" alt="Spidy's controls on Quest 3 Touch Plus controllers. Left: Menu pauses; left stick walks and runs, click for slow motion; Y interacts, hold to step up to the thing; X opens the game menu, hold for the gadget wheel. Right: right stick turns, up and hold to zip to a point or into a vent, down and hold to heal, click to pull a door or grate; B dodges the way the left stick points; A jumps, hold on the ground for a charged leap. Both hands: trigger reels in, or shoots a web ball or your gadget with no web; grip shoots a web and swings, catches a prop or an enemy and throws it on release. With your hands: a sharp pull zips or yanks, a fast fist punches or flies you to an enemy up to 10 m off, a hand at your temple with the trigger scans, a free hand on the web with its grip climbs it, both sticks clicked give a whole gamepad." width="100%"></a>
+  <a href="docs/images/readme/controls-quest3.jpg"><img src="docs/images/readme/controls-quest3.jpg" alt="Spidy's controls on Quest 3 Touch Plus controllers. Left: Menu pauses; left stick walks and runs, click for slow motion; Y interacts, hold to step up to the thing; X opens the game menu, hold for the gadget wheel. Right: right stick turns, up and hold to zip to a point or into a vent, down and hold to heal, click to pull a door or grate; B dodges the way the left stick points; A jumps, hold on the ground for a charged leap. Both hands: trigger reels in, or shoots a web ball or your gadget with no web; grip shoots a web and swings, catches a prop or an enemy and throws it on release. With your hands: a sharp pull zips or yanks, a fast fist punches or flies you to an enemy up to 10 m off, a hand at your temple with the trigger scans, a free hand on the web with its grip climbs it, both sticks clicked give a whole gamepad. Where the game shows a button, press that one: its LT, LB, RT and RB are your triggers." width="100%"></a>
   <br>
   <sub>Quest 3 Touch Plus shown; Quest 2 and Quest Pro controllers have the same buttons. Steam Frame buttons are in the <a href="docs/PLAYERS.md">players' guide</a>.</sub>
 </p>
@@ -223,12 +223,12 @@ Spidy changes nothing in the game's folder.
 | Turn | **Right stick**: snap 30° (adjustable or off), or hold to turn smoothly with SMOOTH TURN on in VR settings |
 | Dodge (the game's B) | **B**, the way the **left stick** points; not while a web carries you |
 | Interact (the game's Y) | **Y**, looking at the thing from within about a metre of it; hold **Y** and you step up to what you look at until the game takes it. On a wall, point a hand at a vent or a door (a turning ring in that hand's colour) and press **Y**. Swinging, **Y** is the game's web strike too (onto a car in a chase) |
-| Any button the game asks for | Look at the thing and press **Y**, whichever button the prompt shows |
+| Any button the game asks for | The one of that name: **A**, **B**, **X**, **Y** as shown (**X** is then the game's X, not the menu); **LT** or **LB** your left **trigger**, **RT** or **RB** your right; **L3**, **R3** a stick's click; the **D-pad** the right stick pushed that way. While the game asks for X, a punch is that X; with X + A in the air, a fist thrown down is the Ground Strike |
 | Pull a door or a grate (the game's LB + RB) | Click the **right stick**, or hold it; not while a web carries you |
 | Heal (the game's D-pad down) | Push the **right stick** straight down and hold it a moment |
 | Zip to a point, enter a vent (the game's LT + RT) | Push the **right stick** straight up and hold it, swinging too: the game takes you from your webs once its zip begins. No point to zip to? Keep holding: time slows as the game aims; look at a point and let go to zip there |
 | Pause (VR settings: Settings > SPIDY VR) | **Menu** button, or hold both sticks in for a moment (under SteamVR a Quest's menu button opens SteamVR's dashboard) |
-| Game menu (map, suits, skills) | **X** |
+| Game menu (map, suits, skills) | **X** (while the game asks for its X, that X instead) |
 | The whole gamepad, for a moment | Click both sticks (and let go): the grips are the game's LB and RB, the triggers its LT and RT, the right stick its D-pad; your webs are off meanwhile. Click both again, or press nothing for 20 seconds, to leave |
 | Play the game as it is | Pause, **SWITCH TO GAME SCREEN** (under RESUME): the game on a 3D screen in the headset, the controllers an Xbox controller. **SWITCH TO VR** goes back |
 

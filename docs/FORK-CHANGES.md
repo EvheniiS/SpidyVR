@@ -4,10 +4,11 @@ What this fork adds on top of IlyaMez/SpidyVR, kept in one place so it can be
 offered upstream. `docs/CHANGELOG.md` stays exactly upstream's; this file is
 the fork's changelog. **Newest work first; add each new fork change here.**
 
-- **Base:** upstream `main` at `c747c18` (Release Spidy 0.4.0), **merged**
-  into `dev` on Oct 19 (`dev` before it is `backup/dev-before-0.4.0`).
+- **Base:** upstream `main` at `ff3fc89` (Release Spidy 0.4.1), **merged**
+  into `dev` on Oct 21 (`dev` before it is `backup/dev-before-0.4.1`).
   Upstream syncs are merges since 0.3.7: 0.3.7 (`b7ef557`, Oct 15,
-  `backup/dev-before-0.3.7`), 0.3.8 (`aed5c0c`, Oct 18), 0.4.0 (Oct 19).
+  `backup/dev-before-0.3.7`), 0.3.8 (`aed5c0c`, Oct 18), 0.4.0 (`c747c18`,
+  Oct 19), 0.4.1 (Oct 21).
   The fork's `main` mirrors upstream. Earlier syncs were rebases: 0.2.12
   (`b1597ad`, Oct 11), 0.2.13 (`4dc4908`, Oct 11), 0.3.1 (`33af06c`, Oct 12),
   0.3.2 (`c6b3ab0`, Oct 13), 0.3.4 (`b5be0e3`, Oct 13; adds 0.3.3's Steam Frame
@@ -62,6 +63,7 @@ the protocol versions are renumbered against upstream at that time.
 | ~~Webs leave from the palm-side wrist shooter~~ | `7acc038` | dropped in the 0.3.7 merge: upstream's own | — |
 | ~~Aim webs along the hand's line (Aim: Hand / Controller)~~ | `7af81fb` `4718401` | dropped in the 0.3.7 merge: upstream's own, no Controller option | — |
 | Swing model 2.0 on 0.3.7's taut webs, near misses and one web in both hands | merge | Classic (2.0 opt-in) | yes, Oct 15 21:32: inertia barely different from upstream's (its taut webs fix most catches too) |
+| Swing model 2.0, dive and two-hand pull on 0.4.1's flips, wall climbing and profiles | merge | Classic (2.0 opt-in) | no |
 | Swing model 2.0, dive and two-hand pull on 0.4.0's arcade webs | merge | Classic (2.0 opt-in) | no |
 | Two-hand pull: the hand that grabs your web pulls you up it | this commit | off (launcher toggle) | no |
 | Swing model 2.0 + swing ledger | `91afe65` | Classic (2.0 opt-in) | yes, Oct 11: "felt pretty good" |
@@ -272,6 +274,39 @@ report counts `focus_changes`.
 
 ## Protocol and settings changes (matter when merging)
 
+- **Merging 0.4.1 (Oct 21, a merge):** 7 files collided. Both sides had
+  taken swing command version 5 (upstream: hand wall climbing's
+  `wallPositions`, `wallGrips`, `wallRotate`, 240 bytes) and swing settings
+  version 8 (upstream: `handClimb`, 48 bytes); upstream also used the XR
+  config's spare word for `bodyHaptics` (version 24). Now: **swing command
+  version 6, 248 bytes** = upstream's version 5 (240) + `dive`, `spare`
+  (`dive` is `alignas(8)` so it starts at 240, past upstream's tail padding);
+  **swing settings version 9, 56 bytes** = upstream's version 8 (48) +
+  `model`, `twoHandPull` (checked in upstream's `validSettings`); **XR config
+  version 28, 672 bytes** = upstream's 24 (664, `bodyHaptics`) + `swingModel`,
+  `twoHandPull` (same offsets as before). Upstream's command versions 2-5 and
+  settings versions 3-8 are still taken. `EventKind::WallGrip` sits before
+  2.0's `Catch`, `JumpOff`. The dive and the web pull now skip a right stick
+  click the game names in a prompt (upstream's `NamedPress`), as slow motion
+  does. **Launcher:** upstream's new layout; Swing model and Two-hand pull sit
+  in the Moving card after Weight. **Profiles** carry `swing_model` (0-1) and
+  `two_hand_pull` (0/1) as launcher options with no tab row, like
+  `wall_run`, after it (shown as SWING MODEL: CLASSIC / 2.0 and TWO-HAND
+  PULL); a launcher test round-trips both. 454 core checks, 31 launcher, the
+  realistic-flip test and all six Python protocol suites pass;
+  `spidy_swing_bench` matches every number noted before (Classic level 20
+  out 15.7, falling 30 throw 7.8, chain 13.0; 2.0 reel throws 8.8 / 15.7 /
+  21.9 m; taut Classic level 20 out 20.2, taut 2.0 grip + A spam 181 m).
+- **How the fork's features sit with 0.4.1's:** hand wall climbing works
+  only on a wall with no web on that hand, the dive never starts on a wall
+  or with a web, and the two-hand pull needs both hands on one web, so none
+  share a state. Realistic flips turn the view (the rig's tilt), not the
+  solver; the yank and the two-hand pull read hand motion relative to the
+  head, as Classic's yank does. Overlaps to know: with realistic flips on,
+  a yank or a haul is also an arm swing that spins you; and A in the air is
+  both 2.0's jump off a swing and realistic flips' air brake (rights you),
+  as it already was with Flips' "tap A". Off, the fork's options change
+  nothing (Classic = upstream's swing; bench unchanged).
 - **Merging 0.4.0 (Oct 19, a merge):** 13 files collided. Upstream took the
   swing command's spare word for `asks` (bit 0: the game's own move, AirYield)
   without a version change, where the fork had `dive`; and swing settings
@@ -303,17 +338,17 @@ report counts `focus_changes`.
   (as before, with 1.4 m), so `analyze_swings.py` shows it as unexplained
   speed. The dive has no web, so arcade webs touch it only when one catches
   it.
-- **XR config version 27, 672 bytes.** Upstream 0.3.7 is version 23,
+- **XR config version 27, 672 bytes until 0.4.1** (28 since, above). Upstream 0.3.7 is version 23,
   664 bytes (ending `screenDepth`, `spare`). The fork appends `swingModel`
   and `twoHandPull` (0 or 1; was a spare word that had to be 0, so older
   runners still work). Option bits are upstream's
   (up to `0x100000`, no prompt help); the fork uses none.
-- **Swing command version 5, 208 bytes since 0.4.0** (above). Before it:
+- **Swing command version 5, 208 bytes from 0.4.0 to 0.4.1** (version 6 since, above). Before it:
   upstream 0.3.7 was version 4,
   200 bytes, and fork version 5 = upstream's layout with `dive` in its
   `reserved` word (the fork's version 6, `fists[2]`, is gone with the wrist
   shooter). Versions 2-4 still work, with no dive.
-- **Swing settings version 8, 52 bytes since 0.4.0** (above). Before it:
+- **Swing settings version 8, 52 bytes from 0.4.0 to 0.4.1** (version 9 since, above). Before it:
   upstream 0.3.7 was version 5, 36 bytes (`physical`; walls now up to 4),
   and the fork's version 6 appended `model`, `twoHandPull`.
 - **Swing data version 6** (392 bytes: ledger, momentum); upstream's is
