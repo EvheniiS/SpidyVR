@@ -35,10 +35,10 @@ def climb_snapshot(game, address):
 
 def snapshot(game, address):
     for _ in range(8):
-        raw = game.read(address, 392)
-        if len(raw) != 392:
+        raw = game.read(address, 400)
+        if len(raw) != 400:
             return None
-        if struct.unpack_from('<3I', raw) != (0x53574441, 6, 392):
+        if struct.unpack_from('<3I', raw) != (0x53574441, 7, 400):
             raise RuntimeError('Native swing protocol mismatch')
         if struct.unpack_from('<Q', raw, 16)[0] & 1 or raw[16:24] != game.read(address+16, 8):
             continue
@@ -66,6 +66,9 @@ def snapshot(game, address):
         result['catches'], result['jump_offs'], result['model'], result['surges'] = struct.unpack_from('<4I', raw, 272)
         result['last_swing'] = dict(zip(('swings', 'snaps', 'catches', 'yanks', 'jump_off', 'seconds', 'entry', 'exit', 'peak', 'fall', 'drop', 'rope', 'snap_loss', 'reel', 'elastic', 'sling', 'yank', 'pump', 'steer', 'cap', 'jump', 'deepest', 'boost', 'momentum'), struct.unpack_from('<5I19f', raw, 288)))
         result['momentum'] = struct.unpack_from('<f', raw, 384)[0]
+        # Version 7: the landing roll - bit 0 a touchdown is coming, bit 1 it is on - then the swing's
+        # hand-overs on the ground with it on, and those the game was sent the roll's stick for.
+        result['landing'], result['landings'], result['landing_sticks'] = struct.unpack_from('<3I', raw, 388)
         return result
     return None
 

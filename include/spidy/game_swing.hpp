@@ -154,9 +154,11 @@ struct Command {
     uint32_t wallRotate{};
     // Version 6 (the fork's), after upstream's version 5 and its tail padding
     // (commandBytesV5): a dive is wanted (Input::dive). Version 5 ends before
-    // it: no dive.
+    // it: no dive. Then, in version 6's spare word: 1 while the game is sent
+    // the landing roll's stick (landing_roll.hpp), which Data::landingSticks
+    // counts at the hand-overs it is there for.
     alignas(8) uint32_t dive{};
-    uint32_t spare{};
+    uint32_t landingStick{};
 };
 constexpr uint32_t commandBytesV2 = 168, commandBytesV3 = 184, commandBytesV4 = 200, commandBytesV5 = 240;
 // attached: 0 none, else bits: 1 a web; 2 both hands hold it (Swing::shared:
@@ -175,7 +177,7 @@ enum class Surface : uint32_t {
     floor, // the game's crawl on a floor: a vent or a duct, too low to stand in
 };
 struct Data {
-    uint32_t magic = 0x53574441, version = 6, bytes = sizeof(Data), status{};
+    uint32_t magic = 0x53574441, version = 7, bytes = sizeof(Data), status{};
     int64_t sequence{};
     uint64_t qpc{}, steps{}, controlled{}, serial{}, attaches{}, releases{}, zips{}, world{}, sourceStep{};
     Vec3 position{}, velocity{}, requested{};
@@ -205,7 +207,13 @@ struct Data {
     uint32_t catches{}, jumpOffs{}, model{}, surges{};
     SwingLedger last{};
     float momentum{};
-    uint32_t reserved{};
+    // Version 7 (the fork's), in version 6's spare word and after it: the
+    // landing roll (landing_roll.hpp; Settings::landingRoll) - bit 0 the
+    // swing sees a touchdown coming within landing_roll::lead, bit 1 the
+    // landing roll is on. Then the swing's hand-overs on the ground carrying
+    // landing_roll::minSpeed or more across it with the landing roll on, and
+    // those of them the game was sent the stick for (Command::landingStick).
+    uint32_t landing{}, landings{}, landingSticks{};
 };
 static_assert(sizeof(Config) == 64 && sizeof(Hand) == 52 && sizeof(Command) == 248 &&
               offsetof(Command, tilt) == commandBytesV2 && offsetof(Command, leap) == commandBytesV3 &&
@@ -244,9 +252,12 @@ static_assert(sizeof(Config) == 64 && sizeof(Hand) == 52 && sizeof(Command) == 2
 // Version 9 (the fork's), after upstream's: model, the swing model
 // (SwingModel; the launcher's SWING MODEL), and twoHandPull, 1: the hand that
 // took hold of the other's web winds it in. Version 8 (settingsBytesV8,
-// upstream's) ends before them and leaves both as they are.
+// upstream's) ends before them and leaves both as they are. Version 10 (the
+// fork's): landingRoll, 1: a landing out of a swing goes into the game's own
+// roll and run (landing_roll.hpp). Version 9 (settingsBytesV9) ends before it
+// and leaves it as it is.
 struct Settings {
-    uint32_t magic = 0x53575354, version = 9, bytes = sizeof(Settings), grab = 1;
+    uint32_t magic = 0x53575354, version = 10, bytes = sizeof(Settings), grab = 1;
     float maxSpeed = 32;
     uint32_t airWebs = 1;
     float gravity = 6;
@@ -257,10 +268,12 @@ struct Settings {
     uint32_t handClimb{};
     uint32_t model{};
     uint32_t twoHandPull{};
+    uint32_t landingRoll{};
 };
 constexpr uint32_t settingsBytesV3 = 28, settingsBytesV4 = 32, settingsBytesV5 = 36, settingsBytesV6 = 40,
-                   settingsBytesV7 = 44, settingsBytesV8 = 48;
-static_assert(sizeof(Settings) == 56 && offsetof(Settings, walls) == settingsBytesV3 &&
+                   settingsBytesV7 = 44, settingsBytesV8 = 48, settingsBytesV9 = 56;
+static_assert(sizeof(Settings) == 60 && offsetof(Settings, landingRoll) == settingsBytesV9 &&
+              offsetof(Settings, walls) == settingsBytesV3 &&
               offsetof(Settings, physical) == settingsBytesV4 &&
               offsetof(Settings, noBlows) == settingsBytesV5 &&
               offsetof(Settings, arcade) == settingsBytesV6 &&
@@ -348,15 +361,16 @@ inline bool validSettings(const Settings& s) {
          (s.version == 6 && s.bytes == settingsBytesV6) ||
          (s.version == 7 && s.bytes == settingsBytesV7) ||
          (s.version == 8 && s.bytes == settingsBytesV8) ||
-         (s.version == 9 && s.bytes == sizeof(Settings))) &&
+         (s.version == 9 && s.bytes == settingsBytesV9) ||
+         (s.version == 10 && s.bytes == sizeof(Settings))) &&
         s.grab <= 1 && std::isfinite(s.maxSpeed) && s.maxSpeed > 0 && s.maxSpeed <= motionSpeedLimit &&
         s.airWebs <= 1 && std::isfinite(s.gravity) && s.gravity >= 0 && s.gravity <= maxGravity &&
         s.walls <= 4 && s.physical <= 1 && s.noBlows <= 3 && s.arcade <= 1 && s.handClimb <= 1 &&
-        s.model <= static_cast<uint32_t>(SwingModel::gentleReel) && s.twoHandPull <= 1;
+        s.model <= static_cast<uint32_t>(SwingModel::gentleReel) && s.twoHandPull <= 1 && s.landingRoll <= 1;
 }
-static_assert(sizeof(WebState) == 28 && sizeof(SwingLedger) == 96 && sizeof(Data) == 392 &&
+static_assert(sizeof(WebState) == 28 && sizeof(SwingLedger) == 96 && sizeof(Data) == 400 &&
               offsetof(Data, wall) == 240 && offsetof(Data, catches) == 272 && offsetof(Data, last) == 288 &&
-              offsetof(Data, momentum) == 384);
+              offsetof(Data, momentum) == 384 && offsetof(Data, landing) == 388);
 // The player is in the air: Spidy's own flight, or the game's jump or fall,
 // where the mover is unsupported and in its airborne mode (collision flags
 // 0x10: the steps the game's air state runs). A perch, a wall crawl and a
@@ -404,7 +418,7 @@ inline bool valid(const Command& c) {
         !std::isfinite(c.leap) || c.leap < 0 || c.leap > 1 || !finite(c.look) || length(c.look) > 1.01f ||
         !c.serial || c.focused > 1 || c.jump > 1 || c.leaseMs > 250 || (c.focused && !c.leaseMs) ||
         !finite(c.move) || length(c.move) > 1.001f || !std::isfinite(c.trackingYaw) || c.asks > 1 ||
-        c.dive > 1 || (c.version < 6 && c.dive) || c.spare ||
+        c.dive > 1 || (c.version < 6 && c.dive) || c.landingStick > 1 || (c.version < 6 && c.landingStick) ||
         !std::isfinite(c.sampleSeconds) || c.sampleSeconds <= 0 || c.sampleSeconds > .1f ||
         (c.focused && !c.sampleTimeNs) || !std::isfinite(tilt) || tilt < .99f || tilt > 1.01f)
         return false;

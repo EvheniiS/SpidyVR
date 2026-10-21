@@ -74,6 +74,7 @@ inline constexpr ProfileSetting profileSettings[] = {
     // The fork's launcher options on how Spidy swings, which the tab has no row for either.
     launcherOption("swing_model", Item::none, 0, 2, &SessionOptions::swingModel),
     launcherOption("two_hand_pull", Item::none, &SessionOptions::twoHandPull),
+    launcherOption("landing_roll", Item::none, &SessionOptions::landingRoll),
     launcherOption("snap_turn", Item::snapTurn, 0, 90, &SessionOptions::snapTurn),
     launcherOption("smooth_turn", Item::smoothTurn, 0, 360, &SessionOptions::smoothTurn),
     launcherOption("haptics", Item::haptics, 0, 100, &SessionOptions::haptics),
@@ -326,8 +327,8 @@ inline std::optional<Profile> readProfile(std::string_view text) {
     return profile;
 }
 
-// A setting's name as the SPIDY VR tab shows it; wall running, the swing model and the two-hand pull,
-// which have no row there, as the launcher's options name them.
+// A setting's name as the SPIDY VR tab shows it; wall running, the swing model, the two-hand pull and the
+// landing roll, which have no row there, as the launcher's options name them.
 inline std::string profileSettingName(const ProfileSetting& s) {
     if (s.item != vr_settings::Item::none)
         for (const auto& row : vr_settings::rows())
@@ -337,6 +338,8 @@ inline std::string profileSettingName(const ProfileSetting& s) {
         return "SWING MODEL";
     if (s.key == "two_hand_pull")
         return "TWO-HAND PULL";
+    if (s.key == "landing_roll")
+        return "LANDING ROLL";
     return "WALL RUNNING";
 }
 

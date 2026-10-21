@@ -1788,6 +1788,10 @@ void App::options(ImVec2 origin, ImVec2 size) {
                "Take hold of your web with the other hand, then draw that hand down the web to pull yourself up "
                "it a little, as the reel does; off, that hand only climbs the web.",
                S(42), [&] { changed |= toggle("##twoHandPull", &o.twoHandPull); });
+        option("Landing roll",
+               "Land from a swing into the game's own roll and run, keeping some speed, with A to jump "
+               "on; off, a long swing ends in the game's stop-dead landing.",
+               S(42), [&] { changed |= toggle("##landingRoll", &o.landingRoll); });
         option("Snap turn", "How far a flick of the right stick turns you.", S(150), [&] {
             stepCombo("##snap", kSnapTurns, kSnapValues, static_cast<int>(std::size(kSnapValues)), &o.snapTurn);
         });

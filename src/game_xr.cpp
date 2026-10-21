@@ -25,6 +25,7 @@
 #include "spidy/game_shooter.hpp"
 #include "spidy/game_steam.hpp"
 #include "spidy/game_swing.hpp"
+#include "spidy/landing_roll.hpp"
 #include "spidy/game_time.hpp"
 #include "spidy/game_tracking.hpp"
 #include "spidy/game_warp.hpp"
@@ -59,7 +60,7 @@
 #include <shlobj.h>
 using namespace spidy;
 struct XrConfig {
-    uint32_t magic = 0x53585243, version = 28, bytes = sizeof(XrConfig), pid{};
+    uint32_t magic = 0x53585243, version = 29, bytes = sizeof(XrConfig), pid{};
     // record and mover are no longer used: VR starts with the game, before
     // there is a player, and finds each new player itself (game_player).
     uint64_t base{}, queue{}, bridgeModule{}, rayModule{}, motionModule{}, record{}, mover{};
@@ -134,8 +135,12 @@ struct XrConfig {
     // two-hand pull (1: the hand that took hold of the other's web winds it
     // in; SwingConfig::twoHandPull).
     uint32_t swingModel{}, twoHandPull{};
+    // Version 29 (the fork's): the landing roll (1: a landing out of a swing
+    // goes into the game's own roll and run; landing_roll.hpp), and a spare
+    // word.
+    uint32_t landingRoll{}, spare{};
 };
-static_assert(sizeof(XrConfig) == 672);
+static_assert(sizeof(XrConfig) == 680);
 // Why the last frame had no gameplay (XrData::gate bits).
 enum GateReason : uint32_t {
     gateNoPlayer = 1,     // no save loaded, or a level change in progress
@@ -946,6 +951,10 @@ DWORD WINAPI run(void*) {
             InterlockedIncrement64(&SpidyXrData.sequence);
         }
         game_swing::Data swingState;
+        // The landing roll's stick (landing_roll.hpp): when it goes out, and
+        // whether it went out on the last frame (game_swing::Command::landingStick).
+        landing_roll::Window landingWindow;
+        bool landingStickSent{};
         game_swing::Bends swingBends;
         game_swing::ClimbData climbState;
         game_swing::ClimbPulses climbPulses;
@@ -1226,6 +1235,7 @@ DWORD WINAPI run(void*) {
             s.handClimb = values.handClimb;
             s.model = config.swingModel;
             s.twoHandPull = config.twoHandPull;
+            s.landingRoll = config.landingRoll;
             sentSwingSettings = s;
             swingSettingsSent = true;
             // A hand-over owns the walls while it lasts; the player's own
@@ -2066,6 +2076,7 @@ DWORD WINAPI run(void*) {
                                 : 1.f / 90.f;
                         input.jump = motion.swing.jump;
                         input.dive = dive.diving();
+                        input.landingStick = landingStickSent ? 1u : 0u;
                         input.move = motion.swing.move;
                         input.trackingYaw = motion.swing.trackingYaw;
                         input.tilt = motion.swing.tilt;
@@ -2773,6 +2784,23 @@ DWORD WINAPI run(void*) {
                                 walk.right = stepIn * dot(look, cross(ahead, {0, 1, 0}));
                             }
                         }
+                        // The landing roll (landing_roll.hpp): around a touchdown out of
+                        // the swing's flight the game gets a full stick along the swing's
+                        // travel, the one thing that has its land check pick its roll and run
+                        // over its stop-dead landing. Never in place of the player's own.
+                        landingStickSent = false;
+                        if (const auto travel = landingWindow.update(
+                                GetTickCount64(), swingState.landing & 1u, swingState.owned != 0,
+                                swingState.grounded != 0, swingState.velocity);
+                            travel && config.landingRoll && steering && !calibrationInput && !onWall &&
+                            !landing_roll::playerPushes(frame.hands[0].stickX, frame.hands[0].stickY) &&
+                            std::hypot(walk.right, walk.forward) < .1f)
+                            if (const auto stick =
+                                    landing_roll::stickAlong(*travel, {camera[8], 0, camera[10]})) {
+                                walk.right = stick->right;
+                                walk.forward = stick->forward;
+                                landingStickSent = true;
+                            }
                         // While a use is under way the game's crawl is where the
                         // offer was checked: the stick does not walk him off it.
                         if (offerUse.busy())
@@ -4179,7 +4207,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyXrStart(void* input) {
     if (worker)
         return 1000; // one bounded XR session per process during validation
     if (!read(reinterpret_cast<uintptr_t>(input), &config, sizeof(config)) || config.magic != 0x53585243 ||
-        config.version != 28 || config.bytes != sizeof(config) || config.pid != GetCurrentProcessId() ||
+        config.version != 29 || config.bytes != sizeof(config) || config.pid != GetCurrentProcessId() ||
         config.runtime[std::size(config.runtime) - 1] ||
         config.base != reinterpret_cast<uint64_t>(GetModuleHandleW(nullptr)) ||
         !GetModuleHandleW(L"Spider-Man.exe") || !config.queue || !config.bridgeModule || !config.rayModule ||
@@ -4187,7 +4215,9 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyXrStart(void* input) {
         !validEyeUpscale(config.upscale) || !validMonitorRate(config.monitorRate) ||
         config.screenSize > 2 || config.screenDepth > 3 || config.bodyHaptics > 100 || config.smoothTurn > 360 ||
         config.hud > 3 || config.flipSpeed < 90 ||
-        config.flipSpeed > 480 || config.swingModel > 2 || config.twoHandPull > 1 || !std::isfinite(config.swingSpeed) || config.swingSpeed < 1 ||
+        config.flipSpeed > 480 || config.swingModel > 2 || config.twoHandPull > 1 ||
+        config.landingRoll > 1 || config.spare ||
+        !std::isfinite(config.swingSpeed) || config.swingSpeed < 1 ||
         config.swingSpeed > 65 || (config.durationMs && config.durationMs < 2000) || config.durationMs > 25000 ||
         (config.eyeSize && !validEyeSize(config.eyeSize)) || !validRenderScale(config.renderScale) ||
         (config.eyeSize && config.renderScale != 100) || config.weight < 40 || config.weight > 300)

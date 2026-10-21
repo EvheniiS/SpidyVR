@@ -514,6 +514,9 @@ struct SessionOptions {
     // The hand that takes hold of the other hand's web, drawn down it, winds the web in, as the reel does: a
     // little, a pull at a time. Off, it only climbs the web.
     bool twoHandPull = false;
+    // A landing out of a swing goes into the game's own roll and run, with A to jump on, as a landing out of
+    // the game's zip does; off, the game lands a long swing chain in its stop-dead landing.
+    bool landingRoll = false;
     int hud = 2; // the game's HUD in the headset: 0 off, 1 small, 2 medium, 3 large
     // Walking a wall or stopped on it, your view turns so that the wall is your floor; off, you stay upright.
     bool standOnWalls = true;
@@ -574,6 +577,8 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
         args.emplace_back(L"--arcade-webs");
     if (options.twoHandPull)
         args.emplace_back(L"--two-hand-pull");
+    if (options.landingRoll)
+        args.emplace_back(L"--landing-roll");
     if (!options.wallRun)
         args.emplace_back(L"--no-wall-run");
     if (options.gameDepthOfField)

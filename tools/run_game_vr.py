@@ -1842,6 +1842,10 @@ def main():
     p.add_argument('--two-hand-pull', action='store_true',
                    help="The hand that takes hold of the other hand's web, drawn down it, winds the web in, as "
                         'the trigger does: a little, a pull at a time')
+    p.add_argument('--landing-roll', action='store_true',
+                   help="A landing out of a swing goes into the game's own roll and run, with A to jump on, "
+                        "instead of its stop-dead landing: the game gets a forward stick around the touchdown "
+                        "and its land check sees a fall younger than 6 s")
     p.add_argument('--no-body', action='store_true',
                    help="Keep the hero hidden in VR (gloves drawn over the image) instead of your own body")
     p.add_argument('--no-punch', action='store_true', help='Fists pass through thugs instead of punching them')
@@ -2099,7 +2103,7 @@ def session(a, startup):
         reflections, reflections_line = eye_reflections(saved.get('ScreenSpaceReflections'), a.no_eye_reflections,
                                                         saved.get('RTReflections', 0))
         game_view, game_view_line = ray_traced_view(saved.get('RTReflections', 0))
-        config = struct.pack('<4I7Q2IfI', 0x53585243, 28, 672, game.pid, game.base, queue,
+        config = struct.pack('<4I7Q2IfI', 0x53585243, 29, 680, game.pid, game.base, queue,
                              bridge_module, ray_module, motion_module, 0, 0,
                              int(a.seconds*1000), a.size, a.swing_speed,
                              int(a.capture_images) | (2 if a.overlay_webs else 0) |
@@ -2114,10 +2118,11 @@ def session(a, startup):
                              (0x20000 if a.own_shadows else 0) | (0 if reflections else 0x40000) |
                              (0x100000 if a.no_prompt_help else 0) | (0x80000 if a.eye_lens_distances else 0) |
                              (0x200000 if a.arcade_webs else 0)) + \
-            runtime_path(manifest) + struct.pack('<16I', a.snap_turn, a.haptics, a.screen_size, a.smooth_turn,
+            runtime_path(manifest) + struct.pack('<18I', a.snap_turn, a.haptics, a.screen_size, a.smooth_turn,
                                                  a.render_scale, a.weight, a.eye_height, a.arm_length, a.hud,
                                                  a.flip_speed, a.upscale, a.monitor_rate, a.screen_depth,
-                                                 a.body_haptics, a.swing_model, int(a.two_hand_pull))
+                                                 a.body_haptics, a.swing_model, int(a.two_hand_pull),
+                                                 int(a.landing_roll), 0)
         startup.stage = 'starting VR'
         code = call_with_payload(process, xr['SpidyXrStart'], config)
         if code:
@@ -2135,6 +2140,7 @@ def session(a, startup):
         # The web grab: a sample when a counter or a hand's grab changes, else once a second.
         grab_samples = deque(maxlen=12000)
         motion_samples = deque(maxlen=12000)
+        landing_hook_told = False
         eye_shots = deque()
         eye_folder = a.output.with_name(a.output.stem+'-eyes')
         shot_count = 0
@@ -2432,6 +2438,11 @@ def session(a, startup):
                     movement = motion_snapshot(game, motion['SpidyMotionData'])
                     if movement and movement['steps'] and (not motion_samples or movement['steps'] != motion_samples[-1]['steps']):
                         motion_samples.append(movement)
+                        if a.landing_roll and movement.get('landing_hook') == 2 and not landing_hook_told:
+                            landing_hook_told = True
+                            print("Landing roll: the game's land check is not the one this build knows, so it "
+                                  "was left alone; landings stay the game's own (the stick still goes out).",
+                                  flush=True)
                     # What the headset showed: the newest copy of the left eye, when there is a new one.
                     shot = eye_snapshot(game, xr['SpidyXrSnapshot'])
                     if shot and shot['pixels'] and shot['count'] != shot_count:

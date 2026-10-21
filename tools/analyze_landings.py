@@ -11,6 +11,12 @@ first pressed after touchdown and whether a jump followed (the body rising faste
 The three sample lists fill under different conditions, so they are matched by their qpc (10 MHz), never by
 index (an index match put Oct 19's landings 1.1-1.25 s back, mid-swing). Pad samples carry a qpc from Oct 21
 2026 on; in older reports the A columns are left out. Samples come about every 50 ms.
+
+With LANDING ROLL on (reports from Oct 22 2026 on, include/spidy/landing_roll.hpp) a `roll` column says what
+it did: `s` the game had the roll's forward stick at the hand-over, `c` the movement module saw the game's land
+check for it, `f` it showed that check a younger Fall state (the swing chain had kept the game in its Fall over
+6 s, which is the stop-dead hard impact), `H` the game made it a hard impact all the same; `-` none of it.
+A landing that took the game's roll and run moves on at once: its stall is under 0.3 s.
 """
 import bisect
 import json
@@ -65,9 +71,21 @@ def landings(report):
                     break
             if press is not None:
                 jumped = next((t for t, vy in rising if press <= t <= press + .6 and vy > 3), None)
+        roll = None
+        if swing[i].get('landing', 0) & 2:
+            # The swing counts its hand-over in the step it lets go; the movement module counts the game's
+            # land check, which runs in the steps around it.
+            stick = swing[i].get('landing_sticks', 0) > swing[i - 1].get('landing_sticks', 0)
+            near = motion[max(0, bisect.bisect_left(motion_t, t0 - .25 * QPC) - 1):
+                          bisect.bisect_right(motion_t, t0 + .5 * QPC)]
+            seen = {k: (near[-1].get(k, 0) - near[0].get(k, 0)) if near else 0
+                    for k in ('landings', 'freshened', 'hard_impacts')}
+            roll = (('s' if stick else '') + ('c' if seen['landings'] else '') + ('f' if seen['freshened'] else '')
+                    + ('H' if seen['hard_impacts'] else '')) or '-'
         out.append({'t': (t0 - swing[0]['qpc']) / QPC, 'carried': carried, 'down': down,
                     'stall': stall if stall is not None else (end - t0) / QPC, 'after': max(after, default=0),
-                    'press': press, 'jumped': jumped, 'height': swing[i]['position'][1], 'pads': bool(pads)})
+                    'press': press, 'jumped': jumped, 'height': swing[i]['position'][1], 'pads': bool(pads),
+                    'roll': roll})
     return out
 
 
@@ -80,9 +98,11 @@ def main(paths):
         found = [l for l in found if l is not None]
         every += found
         timed = found and found[0]['pads']
+        rolls = any(l['roll'] is not None for l in found)
         print(f'{path}: {len(found)} landings ({air} handovers in the air left out)'
               + ('' if timed or not found else '; no pad times in this report, A left out'))
-        print('    time  carried  down  stall  best in 1 s' + ('   A at  jumped' if timed else '') + '  height')
+        print('    time  carried  down  stall  best in 1 s' + ('   A at  jumped' if timed else '') + '  height'
+              + ('  roll' if rolls else ''))
         for l in found:
             row = f"  {l['t']:6.1f}  {l['carried']:6.1f}  {l['down']:5.1f}  {l['stall']:5.2f}  {l['after']:11.1f}"
             if timed:
@@ -90,7 +110,10 @@ def main(paths):
                 jumped = f"{l['jumped']:+.2f}" if l['jumped'] is not None else ('     no' if l['press'] is not None
                                                                                 else '      -')
                 row += f"  {press}  {jumped}"
-            print(row + f"  {l['height']:6.1f}")
+            row += f"  {l['height']:6.1f}"
+            if rolls:
+                row += f"  {l['roll'] or ''}"
+            print(row)
     fast = [l for l in every if l['carried'] > 10]
     if fast:
         print(f"\nLandings carried in faster than 10 m/s: {len(fast)}; carried median "
@@ -101,6 +124,14 @@ def main(paths):
         if pressed:
             print(f"A pressed: {len(pressed)}, a jump followed {sum(l['jumped'] is not None for l in pressed)}; "
                   f"pressed at median {statistics.median(l['press'] for l in pressed):+.2f} s")
+        rolling = [l for l in fast if l['roll'] is not None]
+        if rolling:
+            moved = [l for l in rolling if l['stall'] < .3]
+            print(f"Landing roll on: {len(rolling)}; the game kept moving (stall under 0.3 s) on {len(moved)}, "
+                  f"stopped on {len(rolling) - len(moved)}; stick sent {sum('s' in l['roll'] for l in rolling)}, "
+                  f"land check seen {sum('c' in l['roll'] for l in rolling)}, made younger "
+                  f"{sum('f' in l['roll'] for l in rolling)}, hard impact anyway "
+                  f"{sum('H' in l['roll'] for l in rolling)}")
 
 
 if __name__ == '__main__':

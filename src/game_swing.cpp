@@ -1,6 +1,7 @@
 // Swing prediction runs inside a native world-query lease. MoverStandard remains
 // responsible for body collision and committing the resulting position.
 #include "spidy/game_swing.hpp"
+#include "spidy/landing_roll.hpp"
 #include "spidy/game_grab.hpp"
 #include "spidy/game_offers.hpp"
 #include "spidy/game_punch.hpp"
@@ -49,6 +50,12 @@ std::atomic<bool> enabled{};
 // coasting: owned flight going on without input (coast()).
 bool started{}, owned{}, initialized{}, coasting{};
 uint32_t swingModel{}; // the solver's SwingModel (Settings::model)
+// The landing roll (Settings::landingRoll, landing_roll.hpp): on or off, the
+// velocity the swing's flight last asked for, and its landings so far
+// (Data::landings, landingSticks).
+uint32_t landingRoll{};
+Vec3 landingTravel{};
+uint32_t landings{}, landingSticks{};
 // The game's grasp of a pressed body, latched (see `grasped` in visit): since
 // when, and the body's height then. Zero: none.
 uint64_t graspedAt{};
@@ -111,6 +118,7 @@ void relinquishMotion() {
     if (owned) {
         native_movement::Command c;
         c.serial = ++motionSerial;
+        c.landingRoll = landingRoll;
         submitMotion(&c);
     }
     owned = false;
@@ -700,6 +708,7 @@ void visit(const native_rays::QueryContext& world) {
         // the module moves the body for all of it (native_movement::stepDelta).
         request.leaseMs = motionLeaseMs;
         request.velocity = requested;
+        request.landingRoll = landingRoll;
         if (const auto error = submitMotion(&request)) {
             fault(error);
             return;
@@ -711,9 +720,22 @@ void visit(const native_rays::QueryContext& world) {
                         striking ? limited(flight.velocity, config.maxSpeed)
                                  : limited(predicted.velocity + requested - average, solver.speedLimit()));
         owned = true;
+        landingTravel = requested;
     } else if (owned) {
+        // A hand-over on the ground out of the swing's flight: a landing
+        // (landing_roll.hpp), counted with the landing roll on, and whether
+        // the game had the roll's stick for it.
+        if (landingRoll && body.grounded &&
+            length(Vec3{landingTravel.x, 0, landingTravel.z}) >= landing_roll::minSpeed) {
+            ++landings;
+            landingSticks += c.landingStick != 0;
+        }
         relinquishMotion();
     }
+    // A touchdown the swing's flight comes to within landing_roll::lead: the
+    // game's stick goes out for the landing roll from here (game_xr).
+    const bool landingSoon = landingRoll && drive && owned && !body.grounded &&
+                             landing_roll::touchdownSoon(world, body.position - Vec3{0, 1, 0}, requested);
     AcquireSRWLockExclusive(&output);
     {
         auto& r = SpidyRopeData;
@@ -800,6 +822,9 @@ void visit(const native_rays::QueryContext& world) {
         d.jumpOffs += event.kind == EventKind::JumpOff;
     }
     d.model = swingModel;
+    d.landing = (landingSoon ? 1u : 0u) | (landingRoll ? 2u : 0u);
+    d.landings = landings;
+    d.landingSticks = landingSticks;
     d.last = solver.lastSwing();
     d.surges = solver.surges();
     d.momentum = solver.momentum();
@@ -944,7 +969,8 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidySwingSettings(void* input) {
     if (!copy(header, input, sizeof(header)) ||
         (header[2] != settingsBytesV3 && header[2] != settingsBytesV4 &&
          header[2] != settingsBytesV5 && header[2] != settingsBytesV6 &&
-         header[2] != settingsBytesV7 && header[2] != settingsBytesV8 && header[2] != sizeof(s)) ||
+         header[2] != settingsBytesV7 && header[2] != settingsBytesV8 && header[2] != settingsBytesV9 &&
+         header[2] != sizeof(s)) ||
         !copy(&s, input, header[2]) || !validSettings(s))
         return 2001;
     AcquireSRWLockExclusive(&lifecycle);
@@ -986,6 +1012,8 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidySwingSettings(void* input) {
             solver.allowTwoHandPull(s.twoHandPull != 0);
             swingModel = s.model;
         }
+        if (s.version >= 10)
+            landingRoll = s.landingRoll;
         // A swing started without the grab (-NoWebGrab) offers it from now on.
         if (s.grab && !game_grab::offering() && driveMotion && sampleDriven) {
             config.grabKinds = game_grab::movableKinds;

@@ -26,6 +26,7 @@
 #include "spidy/body_haptics.hpp"
 #include "spidy/web_visual.hpp"
 #include "spidy/web_pull.hpp"
+#include "spidy/landing_roll.hpp"
 #include "spidy/web_grab.hpp"
 #include "spidy/lab_props.hpp"
 #include "spidy/body_ik.hpp"
@@ -1882,9 +1883,20 @@ int main() {
         s.handClimb = 1;
         s.maxSpeed = NAN;
         check(!validSettings(s), "invalid speed was accepted");
-        // The fork's version 9 appends the swing model and the two-hand pull.
+        // The fork's version 9 appends the swing model and the two-hand pull, version 10 the landing roll.
         Settings fork;
-        check(fork.version == 9 && fork.bytes == 56 && validSettings(fork), "the fork's settings were refused");
+        check(fork.version == 10 && fork.bytes == 60 && validSettings(fork),
+              "the fork's settings were refused");
+        fork.landingRoll = 1;
+        check(validSettings(fork), "the landing roll was refused");
+        fork.landingRoll = 2;
+        check(!validSettings(fork), "a landing roll switch of 2 was accepted");
+        fork.landingRoll = 0;
+        fork.version = 9;
+        fork.bytes = settingsBytesV9;
+        check(validSettings(fork), "the fork's version 9 settings were refused");
+        fork.version = 10;
+        fork.bytes = 60;
         fork.model = 2; // classic with the gentle reel
         check(validSettings(fork), "the gentle reel's swing model was refused");
         fork.model = 3;
@@ -1896,10 +1908,11 @@ int main() {
     test("merged settings keep phone suppression, arcade webs and hand climbing independent", [] {
         using namespace game_swing;
         Settings s;
-        check(s.version == 9 && s.bytes == 56, "updated settings did not append the climbing field");
+        check(s.version == 10 && s.bytes == 60, "updated settings did not append the climbing field");
         check(offsetof(Settings, noBlows) == 36 && offsetof(Settings, arcade) == 40 &&
               offsetof(Settings, handClimb) == 44, "upstream phone or arcade fields moved");
-        check(offsetof(Settings, model) == settingsBytesV8 && offsetof(Settings, twoHandPull) == 52,
+        check(offsetof(Settings, model) == settingsBytesV8 && offsetof(Settings, twoHandPull) == 52 &&
+                  offsetof(Settings, landingRoll) == settingsBytesV9,
               "the fork's fields are not after upstream's version 8");
         s.noBlows = 3;
         s.arcade = s.handClimb = 1;
@@ -4112,8 +4125,101 @@ int main() {
         bad.bytes = game_swing::commandBytesV4;
         check(game_swing::valid(bad) && !game_swing::input(bad).dive, "upstream's version 4 command was refused");
         bad = c;
-        bad.spare = 1;
-        check(!game_swing::valid(bad), "a command with its spare word set was accepted");
+        bad.landingStick = 1;
+        check(game_swing::valid(bad), "a version 6 command with the landing roll's stick was refused");
+        bad.landingStick = 2;
+        check(!game_swing::valid(bad), "a landing stick word of 2 was accepted");
+        bad.landingStick = 1;
+        bad.dive = 0;
+        bad.version = 5;
+        bad.bytes = game_swing::commandBytesV5;
+        check(!game_swing::valid(bad), "a version 5 command with the landing roll's stick was accepted");
+    });
+    test("the landing roll shows the game's land check a young fall from the swing's last apex", [] {
+        using namespace landing_roll;
+        // Under 5.5 s in the game's Fall state its own start stands; older, it reads freshAge old.
+        check(freshStart(100, 3) == 100 && freshStart(100, 5.4f) == 100, "a young fall was moved");
+        near(static_cast<float>(freshStart(100, 40) + freshAge - 100), 40);
+        near(static_cast<float>(freshStart(100, 6.5f) + freshAge - 100), 6.5f);
+        check(freshStart(100, NAN) == 100, "a fall of no age was moved");
+        // The drop: from the higher of where the state began and the last apex.
+        near(fallStart(10, 30), 30);
+        near(fallStart(50, 30), 50);
+        near(fallStart(10, NAN), 10);
+        Apex a;
+        check(std::isnan(a.height()), "an apex before any step");
+        a.step(0, 0, true);
+        a.step(5, 12, false);
+        a.step(20, 3, false);
+        a.step(21, 0, false); // the top
+        a.step(15, -10, false);
+        a.step(4, -20, false);
+        near(a.height(), 21);
+        a.step(30, 8, false); // a web threw him up again
+        a.step(28, -5, false);
+        near(a.height(), 30);
+        a.step(2, 0, true);
+        near(a.height(), 2);
+        check(rollDrop == 5 && hardImpactAge == 6, "the game's numbers changed");
+    });
+    test("the landing roll sees a touchdown coming within its lead, and only one", [] {
+        using namespace landing_roll;
+        Street street; // ground at y = 0
+        check(touchdownSoon(street, {0, 2, 0}, {10, -10, 0}), "2 m over the street at 10 m/s down");
+        check(!touchdownSoon(street, {0, 10, 0}, {10, -10, 0}), "10 m up is no touchdown within .2 s");
+        check(!touchdownSoon(street, {0, 2, 0}, {10, 5, 0}), "rising is no touchdown");
+        check(!touchdownSoon(street, {0, 2, 0}, {20, -.2f, 0}), "skimming is no touchdown");
+        TestWorld nothing;
+        nothing.enabled = false;
+        check(!touchdownSoon(nothing, {0, 2, 0}, {10, -10, 0}), "a touchdown on nothing");
+        check(!touchdownSoon(street, {0, 2, 0}, {NAN, -10, 0}), "a touchdown at no speed");
+    });
+    test("the landing roll's stick points along the travel as the game reads its stick", [] {
+        using namespace landing_roll;
+        const Vec3 ahead{0, -.3f, -1}; // the camera looks along -z
+        const auto along = stickAlong({0, -5, -20}, ahead);
+        check(along.has_value(), "no stick for a fast landing");
+        near(along->forward, 1);
+        near(along->right, 0);
+        const auto side = stickAlong({20, 0, 0}, ahead); // to the camera's right
+        check(side.has_value(), "no stick for a sideways landing");
+        near(side->forward, 0);
+        near(side->right, 1);
+        const auto back = stickAlong({0, 0, 10}, ahead);
+        near(back->forward, -1);
+        check(!stickAlong({2, -20, 1}, ahead), "a stick for a landing slower than minSpeed across it");
+        check(!stickAlong({0, 0, -20}, {0, -1, 0}), "a stick from a camera looking straight down");
+        check(!playerPushes(0, 0) && !playerPushes(.2f, .1f) && playerPushes(0, .5f) && playerPushes(NAN, 0),
+              "the player's own stick");
+    });
+    test("the landing roll's stick goes out before a predicted touchdown and just after the hand-over", [] {
+        using namespace landing_roll;
+        Window w;
+        const Vec3 v{0, -10, -20};
+        check(!w.update(1000, false, true, false, v), "a stick in flight with no touchdown coming");
+        auto travel = w.update(1016, true, true, false, v);
+        check(travel && std::abs(travel->z + 20) < 1e-4f && travel->y == 0,
+              "no stick with a touchdown coming");
+        check(w.update(1300, true, true, false, v).has_value(), "the stick stopped before soonHoldMs");
+        check(!w.update(1416, true, true, false, v), "a prediction held the stick past soonHoldMs");
+        // The hand-over on the ground: the swing's velocity is the body's, nearly still; the travel the
+        // flight's.
+        travel = w.update(1433, false, false, true, {0, 0, -.5f});
+        check(travel && std::abs(travel->z + 20) < 1e-4f, "no stick after the hand-over");
+        check(w.update(1433 + afterMs - 1, false, false, true, {}).has_value(), "the stick stopped early");
+        check(!w.update(1433 + afterMs, false, false, true, {}), "the stick went on past afterMs");
+        // A slow landing, and a hand-over in the air (a zip, a wall), get none.
+        Window slow;
+        slow.update(0, false, true, false, {0, -10, -2});
+        check(!slow.update(16, false, false, true, {}), "a stick for a slow landing");
+        Window air;
+        air.update(0, false, true, false, v);
+        check(!air.update(16, false, false, false, {}), "a stick for a hand-over in the air");
+        // Back in the air after the hand-over (the game's jump on A): the stick lets go.
+        Window jump;
+        jump.update(0, false, true, false, v);
+        check(jump.update(16, false, false, true, {}).has_value(), "no stick after the hand-over");
+        check(!jump.update(32, false, false, false, {0, 8, 0}), "the stick held through the jump");
     });
     test("a dive falls under the game's free-fall gravity, faster than the speed limit", [] {
         TestWorld w;w.enabled=false;

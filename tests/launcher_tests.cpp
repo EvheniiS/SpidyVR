@@ -243,6 +243,11 @@ int main() {
         options.twoHandPull = true;
         args = sessionArguments(options, L"r.json", L"", L"");
         check(args.size() == 8 && args[7] == L"--two-hand-pull", "the two-hand pull switched on");
+        options = {};
+        check(!options.landingRoll, "the landing roll in a new launcher");
+        options.landingRoll = true;
+        args = sessionArguments(options, L"r.json", L"", L"");
+        check(args.size() == 8 && args[7] == L"--landing-roll", "the landing roll switched on");
         // The view turning onto a wall is no option of its own and is never passed: it turns whoever holds
         // the player there, the swing or the game's own crawl, which is the whole point of giving the crawl
         // the view (the player, October 14: "i like how it feel to walk on building and stand on their side",
@@ -582,12 +587,13 @@ int main() {
         const auto tabs = [](const ProfileSetting& s) { return s.flag || s.number; };
         check(lines == static_cast<size_t>(std::count_if(begin, end, tabs)),
               "a setting kept with the tab's own that spidy_vr.ini lacks");
-        // Of the launcher's own options, wall running and the fork's swing model and two-hand pull: no
-        // graphics option, no body calibration.
-        check(std::count_if(begin, end, [](const ProfileSetting& s) { return s.item == Item::none; }) == 3 &&
+        // Of the launcher's own options, wall running and the fork's swing model, two-hand pull and landing
+        // roll: no graphics option, no body calibration.
+        check(std::count_if(begin, end, [](const ProfileSetting& s) { return s.item == Item::none; }) == 4 &&
                   profileSettings[at("wall_run")].item == Item::none &&
                   profileSettings[at("swing_model")].optionNumber == &SessionOptions::swingModel &&
-                  profileSettings[at("two_hand_pull")].option == &SessionOptions::twoHandPull,
+                  profileSettings[at("two_hand_pull")].option == &SessionOptions::twoHandPull &&
+                  profileSettings[at("landing_roll")].option == &SessionOptions::landingRoll,
               "the launcher's options in a profile");
         for (const auto& a : profileSettings)
             check(std::count_if(begin, end, [&](const ProfileSetting& b) { return a.key == b.key; }) == 1,
@@ -610,6 +616,7 @@ int main() {
         o.aimMarkers = o.airWebs = o.wallRun = false;
         o.swingModel = 1;
         o.twoHandPull = true;
+        o.landingRoll = true;
         o.swingSpeed = 47;
         o.weight = 125;
         o.snapTurn = 45;
@@ -640,7 +647,7 @@ int main() {
                   "# Spidy settings profile. To use it, in the Spidy launcher: Profile > Paste a profile, "
                   "or Import a file.\nname=Spidy's own\nspidy=0.4.1\narcade_webs=0\ntrigger_webs=0\n"
                   "aim_markers=1\nair_webs=1\nswing_speed=32\nweight=100\nwall_run=1\nswing_model=0\n"
-                  "two_hand_pull=0\nsnap_turn=30\n"
+                  "two_hand_pull=0\nlanding_roll=0\nsnap_turn=30\n"
                   "smooth_turn=0\nhaptics=100\nbody_haptics=100\nbody_haptics_webs=1\nbody_haptics_wind=1\n"
                   "body_haptics_combat=1\nbody_haptics_movement=1\nscreen_size=1\nscreen_depth=2\nhud=2\n"
                   "ui_style=0\nnear_clip_mm=20\nflips=0\nflip_speed=180\nhand_climb=0\nwall_distance_cm=40\n"
@@ -772,6 +779,16 @@ int main() {
         const std::vector<ProfileChange> expected{{"SWING MODEL", "CLASSIC", "2.0"},
                                                   {"TWO-HAND PULL", "OFF", "ON"}};
         check(profileChanges(*read, PlaySettings{}) == expected, "the fork's changes as the launcher names them");
+        PlaySettings rolling;
+        rolling.options.landingRoll = true;
+        const auto rolled = readProfile(profileText(profileOf(rolling, "Rolling"), "0.4.1"));
+        check(rolled && rolled->values[at("landing_roll")] == 1 &&
+                  profileChanges(*rolled, PlaySettings{}) ==
+                      std::vector<ProfileChange>{{"LANDING ROLL", "OFF", "ON"}},
+              "the landing roll in a profile");
+        PlaySettings back;
+        applyProfile(*rolled, back);
+        check(back.options.landingRoll, "using the profile left the landing roll off");
     });
     test("a profile's file is its name without what Windows refuses in a file name", [] {
         check(profileFileName("Arcade swing") == "Arcade swing", "a plain name");

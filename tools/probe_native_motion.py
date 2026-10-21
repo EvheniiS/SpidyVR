@@ -15,10 +15,10 @@ from inspect_game import PE
 
 def snapshot(game, address):
     for _ in range(8):
-        raw = game.read(address, 176)
-        if len(raw) != 176:
+        raw = game.read(address, 192)
+        if len(raw) != 192:
             return None
-        if struct.unpack_from('<3I', raw) != (0x534d5644, 4, 176):
+        if struct.unpack_from('<3I', raw) != (0x534d5644, 5, 192):
             raise RuntimeError('Native motion protocol mismatch')
         if struct.unpack_from('<Q', raw, 16)[0] & 1 or raw[16:24] != game.read(address+16, 8):
             continue
@@ -36,6 +36,10 @@ def snapshot(game, address):
         data.update(zip(('air_vertical', 'air_gravity', 'air_dt'), struct.unpack_from('<3f', raw, 156)))
         data['grounded'] = bool(struct.unpack_from('<I', raw, 168)[0])
         data['contact'] = struct.unpack_from('<I', raw, 172)[0]
+        # Version 5: the landing roll's hook on the game's land check (0 not asked for, 1 in place, 2 refused)
+        # and its counts: landings out of a swing it saw, those it showed a younger Fall state, those the game
+        # still made a hard impact.
+        data.update(zip(('landing_hook', 'landings', 'freshened', 'hard_impacts'), struct.unpack_from('<4I', raw, 176)))
         return data
     return None
 

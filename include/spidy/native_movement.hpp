@@ -10,15 +10,18 @@ struct Config {
     float maxSpeed = 2;
     uint32_t syncAirVelocity{}, reserved{};
 };
+// landingRoll (the fork's, in version 1's reserved word): the swing asks for
+// the landing roll (landing_roll.hpp); every command says it, so the one that
+// lets the body go does too.
 struct Command {
     uint32_t magic = 0x534d564d, version = 1, bytes = sizeof(Command), enabled{};
     uint64_t serial{};
-    uint32_t leaseMs{}, reserved{};
+    uint32_t leaseMs{}, landingRoll{};
     Vec3 velocity{};
     uint32_t reserved2{};
 };
 struct Data {
-    uint32_t magic = 0x534d5644, version = 4, bytes = sizeof(Data), status{};
+    uint32_t magic = 0x534d5644, version = 5, bytes = sizeof(Data), status{};
     int64_t sequence{};
     uint64_t qpc{}, steps{}, controlled{}, serial{}, gravityCorrections{};
     Vec3 position{}, requested{}, achievedVelocity{};
@@ -28,6 +31,13 @@ struct Data {
     Vec3 airVelocity{};
     float airVertical{}, airGravity{}, airDt{};
     uint32_t grounded{}, contact{};
+    // Version 5 (the fork's): the landing roll's hook on the game's land
+    // check (landing_roll.hpp; 0 not asked for, 1 in place, 2 refused: the
+    // check is not the one this build knows); the landings out of a swing it
+    // saw with the landing roll on, those of them whose Fall state it showed
+    // younger (older than about 6 s, which is a hard impact), and those the
+    // game still made a hard impact.
+    uint32_t landingHook{}, landings{}, freshened{}, hardImpacts{};
 };
 // A movement command governs the first step of the player's mover after it
 // arrives, however late that step comes (a paused game, a long frame), and
@@ -88,6 +98,6 @@ struct DrivenData {
     int64_t sequence{};
     Driven movers[driveSlots];
 };
-static_assert(sizeof(Config) == 56 && sizeof(Command) == 48 && sizeof(Data) == 176);
+static_assert(sizeof(Config) == 56 && sizeof(Command) == 48 && sizeof(Data) == 192);
 static_assert(sizeof(Drive) == 64 && sizeof(Driven) == 88 && sizeof(DrivenData) == 376);
 } // namespace spidy::native_movement

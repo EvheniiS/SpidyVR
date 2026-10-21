@@ -59,6 +59,7 @@ the protocol versions are renumbered against upstream at that time.
 
 | Change | Commit | Default | Tried in the headset |
 |---|---|---|---|
+| Landing roll: land from a swing into the game's roll and run, A to jump on | this commit | off (launcher toggle) | no |
 | Dive, as the game has it | `50f98ac` | on (R-stick click in the air) | yes, Oct 10: works |
 | ~~Webs leave from the palm-side wrist shooter~~ | `7acc038` | dropped in the 0.3.7 merge: upstream's own | — |
 | ~~Aim webs along the hand's line (Aim: Hand / Controller)~~ | `7af81fb` `4718401` | dropped in the 0.3.7 merge: upstream's own, no Controller option | — |
@@ -66,8 +67,8 @@ the protocol versions are renumbered against upstream at that time.
 | Swing model 2.0, dive and two-hand pull on 0.4.1's flips, wall climbing and profiles | merge | Classic (2.0 opt-in) | no |
 | Swing model 2.0, dive and two-hand pull on 0.4.0's arcade webs | merge | Classic (2.0 opt-in) | no |
 | Two-hand pull ("web pull"): the hand that grabs your web pulls you up it | `b79cc46` | off (launcher toggle) | yes, Oct 21: "really liked" |
-| Swing model "Classic + gentle reel": the classic swing with only 2.0's gentle reel | this commit | Classic | no |
-| 2.0 no longer jumps off a swing (A is upstream's Charge Jump) | this commit | — | no |
+| Swing model "Classic + gentle reel": the classic swing with only 2.0's gentle reel | `7c413ab` | Classic | no |
+| 2.0 no longer jumps off a swing (A is upstream's Charge Jump) | `7c413ab` | — | no |
 | Swing model 2.0 + swing ledger | `91afe65` | Classic (2.0 opt-in) | yes, Oct 11: "felt pretty good" |
 | Swing model 2.0, round 2: speed boost, momentum meter | `28740bc` | Classic (2.0 opt-in) | no |
 | Swing model 2.0, closer to the game's code (boost, gravity, catch, jump off) | `6070651` `c345f36` `933748e` `645b85d` | Classic (2.0 opt-in) | yes, Oct 13 02:51: feels better |
@@ -77,6 +78,46 @@ the protocol versions are renumbered against upstream at that time.
 | Log which window takes the foreground | `2248215` | — (diagnostic) | yes: caught `msrdc.exe` (WSLg) |
 
 ## Each change
+
+**Landing roll** (Oct 22; launcher toggle *Landing roll*, `landing_roll` in
+launcher.ini and profiles, `--landing-roll`; off by default, upstream's
+landing unchanged). Every landing out of a swing chain was the game's
+stop-dead landing: a stomp, the body still for about a second, A refused
+until it ended (Oct 19-21: 31 landings faster than 10 m/s, best speed in the
+next second median 0.6 m/s, still 1.08 s; Oct 21 22:35: 27 landings, A on
+25, a jump on 11, none pressed before +0.17 s). The game's land chooser
+(`HeroStateFallLocal` slot 26, `0xa70950`; docs/GAME-SWING-RESEARCH.md "Oct
+21 2026") never looks at the speed: it lands a fall over 6 s old (all of
+Spidy's flight, which keeps the game in its Fall from the first web) as a
+hard impact, and any landing without the move stick pushed toward the
+hero's facing in place. With the option on:
+- **the stick:** `game_xr` sends the game a full left stick along the
+  swing's travel across the ground, camera-relative as the step into a crawl
+  sends one, from when the swing sees a touchdown within 0.2 s (a ray along
+  the feet's path, `landing_roll::touchdownSoon`; 0.4 s at most on one
+  prediction) until 0.3 s after it hands the body over on the ground; only
+  above 4 m/s across the ground, never while the player pushes the left
+  stick past 0.25 himself (flips), never on a wall;
+- **the hook:** the movement module hooks `0xa70950` (its entry, its read of
+  the drop's start at `0xa709dc`, its call for the state's age before the
+  comparison with 6 s at `0xa70b53` and that age's code at `0x20dc660`
+  checked byte for byte first; a build that differs gets no hook, the
+  runner says so once, and its landings stay the game's). For the length of
+  that one call, and only for the player's `HeroStateFallLocal` within 250 ms
+  of a step the swing drove (never the game's own falls, zips or moves), the
+  state's start `+0xd8` is shown 0.5 s ago when it is over 5.5 s old, and the
+  drop's start `+0x26c` the swing's last apex if higher (drops over 5 m
+  roll); both are put back when the call returns;
+- **counted:** `game_swing::Data` v7 `landing` (bit 0 a touchdown coming,
+  bit 1 on), `landings` and `landingSticks` (hand-overs on the ground with
+  the stick sent), `native_movement::Data` v5 `landingHook`, `landings`,
+  `freshened`, `hardImpacts`; `tools/analyze_landings.py` prints a `roll`
+  column per landing (`s` stick, `c` land check seen, `f` made younger, `H`
+  hard impact anyway) and how many kept moving.
+New `include/spidy/landing_roll.hpp` (the logic, tested headless: 458 core
+checks). Unplayed. Test: Landing roll on, land fast from a swing on a street
+and on a roof, with and without A; then `python -B tools/analyze_landings.py
+<report>`.
 
 **Classic + gentle reel, and no jump off** (Oct 21). After the 0.4.1 merge
 he could barely feel 2.0's swing; what he liked was the gentle trigger reel
@@ -289,6 +330,17 @@ report counts `focus_changes`.
 
 ## Protocol and settings changes (matter when merging)
 
+- **Landing roll (Oct 22):** **XR config version 29, 680 bytes** (+
+  `landingRoll`, `spare`); **swing settings version 10, 60 bytes** (+
+  `landingRoll`; version 9 = `settingsBytesV9` still read); **swing command**
+  stays version 6, its `spare` word is now `landingStick` (0/1); **swing
+  data version 7, 400 bytes** (`landing` in version 6's spare word, then
+  `landings`, `landingSticks`); **native movement** command `reserved` is
+  now `landingRoll` (0/1), data **version 5, 192 bytes** (`landingHook`,
+  `landings`, `freshened`, `hardImpacts`); the module installs a fifth hook
+  (`0xa70950`) when its bytes match. `run_game_vr.py` packs `<18I` after the
+  runtime path; `probe_game_swing.py`, `probe_native_motion.py` read the new
+  versions.
 - **Merging 0.4.1 (Oct 21, a merge):** 7 files collided. Both sides had
   taken swing command version 5 (upstream: hand wall climbing's
   `wallPositions`, `wallGrips`, `wallRotate`, 240 bytes) and swing settings
@@ -368,9 +420,9 @@ report counts `focus_changes`.
   and the fork's version 6 appended `model`, `twoHandPull`.
 - **Swing data version 6** (392 bytes: ledger, momentum); upstream's is
   unchanged at version 4, 272 bytes. The probes' older versions still work.
-- **launcher.ini:** `swing_model`, `two_hand_pull` (upstream's `arcade_webs` beside them). **run_game_vr.py:** `--swing-model`,
-  `--two-hand-pull`.
-- New files: `apps/swing_bench.cpp`, `include/spidy/dive_toggle.hpp`,
+- **launcher.ini:** `swing_model`, `two_hand_pull`, `landing_roll` (upstream's `arcade_webs` beside them).
+  **run_game_vr.py:** `--swing-model`, `--two-hand-pull`, `--landing-roll`.
+- New files: `apps/swing_bench.cpp`, `include/spidy/dive_toggle.hpp`, `include/spidy/landing_roll.hpp`,
   `docs/GAME-SWING-RESEARCH.md`, `tools/analyze_swings.py`, `tools/game_configs.py`.
 - Rebasing onto 0.2.12 collided twice in the XR config (both sides grew it
   648 → 656 and both used the option bit `0x8000`); resolved by appending the

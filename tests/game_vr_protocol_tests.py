@@ -193,8 +193,8 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(assess_swing(samples,final,True,(0,0,0))['passed'])
 
     def test_swing_feedback_and_two_anchor_boundaries(self):
-        raw = bytearray(392)
-        struct.pack_into('<4IQ9Q10f2I', raw, 0, 0x53574441,6,392,2,4,
+        raw = bytearray(400)
+        struct.pack_into('<4IQ9Q10f2I', raw, 0, 0x53574441,7,400,2,4,
                          *range(1,10), *range(10,19), .01,1,0)
         struct.pack_into('<2I5f',raw,144,1,0x3000123,1,2,3,40,50)
         struct.pack_into('<2I5f',raw,172,0,0xffffffff,4,5,6,70,80)
@@ -205,7 +205,10 @@ class ProtocolTests(unittest.TestCase):
         struct.pack_into('<4I',raw,272,6,2,1,5)
         struct.pack_into('<5I19f',raw,288,9,1,3,4,2,*[float(x) for x in range(19)])
         struct.pack_into('<f',raw,384,4.5)
+        # Version 7: the landing roll (bit 0 a touchdown coming, bit 1 on), its landings and sticks sent.
+        struct.pack_into('<3I',raw,388,3,7,5)
         result = swing_snapshot(Reader(raw,struct.pack('<Q',4)),0)
+        self.assertEqual((result['landing'],result['landings'],result['landing_sticks']),(3,7,5))
         self.assertEqual((result['catches'],result['jump_offs'],result['model'],result['surges']),(6,2,1,5))
         self.assertEqual((result['last_swing']['boost'],result['last_swing']['momentum'],result['momentum']),(17,18,4.5))
         last = result['last_swing']
@@ -1149,8 +1152,8 @@ class ProtocolTests(unittest.TestCase):
         for reader, magic, size in ((gpu_snapshot, 0x53475044, 208), (xr_snapshot, 0x53585244, 1176),
                                      (collision_snapshot, 0x53435044, 2160),
                                      (movement_snapshot, 0x534d5044, 57408),
-                                     (motion_snapshot, 0x534d5644, 176), (ray_snapshot, 0x53525944, 784),
-                                     (swing_snapshot,0x53574441,392),(timing_snapshot,0x5358544d,1416),
+                                     (motion_snapshot, 0x534d5644, 192), (ray_snapshot, 0x53525944, 784),
+                                     (swing_snapshot,0x53574441,400),(timing_snapshot,0x5358544d,1416),
                                      (appearance_snapshot,0x53415044,360),(eye_snapshot,0x53455353,112),
                                      (grab_snapshot,0x53475244,368),(body_snapshot,0x53424453,144),
                                      (punch_snapshot,0x53505544,168),(shooter_snapshot,0x53484f44,296),
@@ -1196,13 +1199,17 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(sample['caller_rva'], '0xad4215')
 
     def test_native_motion_result_and_lease_status_boundaries(self):
-        raw = bytearray(176)
-        struct.pack_into('<4IQ5Q10f4I', raw, 0, 0x534d5644, 4, 176, 2, 4,
+        raw = bytearray(192)
+        struct.pack_into('<4IQ5Q10f4I', raw, 0, 0x534d5644, 5, 192, 2, 4,
                          100, 200, 24, 1, 24, 10, 20, 30, 11, 20, 30, .5, 0, 0, .01,
                          0x80a0, 0x2060010, 7, 0)
         struct.pack_into('<3Q6f', raw, 120, 90, 23, 0x138c1340, .5, 0, 0, -.15, 30, .01)
         struct.pack_into('<2I',raw,168,0,2)
+        # Version 5: the landing roll's hook and its counts.
+        struct.pack_into('<4I',raw,176,1,9,8,1)
         result = motion_snapshot(Reader(raw, struct.pack('<Q', 4)), 0)
+        self.assertEqual((result['landing_hook'], result['landings'], result['freshened'],
+                          result['hard_impacts']), (1, 9, 8, 1))
         self.assertEqual(result['controlled'], 24)
         self.assertEqual(result['gravity_corrections'], 24)
         self.assertEqual(result['requested'], (11, 20, 30))

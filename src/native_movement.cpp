@@ -1,7 +1,9 @@
 // Leased velocity requests enter MoverStandard before its native body queries.
 // Actor transforms, collision results, and native movement flags are never written directly.
-// Owned steps also discard the native mover's duplicate gravity accumulator.
+// Owned steps also discard the native mover's duplicate gravity accumulator. With the landing roll on, the
+// game's land check is shown a younger Fall state for the length of that one call (checkLanding).
 #include "spidy/native_movement.hpp"
+#include "spidy/landing_roll.hpp"
 #include <MinHook.h>
 #include <atomic>
 #include <cstring>
@@ -20,7 +22,12 @@ using SetTarget = uintptr_t (*)(void*, const Vec3*);
 using Timestep = float (*)(void*);
 using AirEvent = uintptr_t (*)(void*, void*);
 using EventRead = bool (*)(void*, int, void*, unsigned);
-Method prequery{}, gravity{};
+using StateAge = float (*)(void*);
+Method prequery{}, gravity{}, landCheck{};
+// The game's land check out of its Fall state (HeroStateFallLocal's slot 26)
+// and the seconds a state has run (its time now less its start at +0xd8).
+constexpr uintptr_t landCheckRva = 0xa70950, stateAgeRva = 0x20dc660, fallLocalTable = 0x38c9220;
+StateAge stateAge{};
 AirEvent airEvent{};
 EventRead eventRead{};
 Request request{};
@@ -28,8 +35,16 @@ SetTarget setTarget{};
 Timestep timestep{};
 Config config{};
 Command command{};
-void* hooks[4]{};
+void* hooks[5]{};
 unsigned hookCount{};
+// The landing roll (landing_roll.hpp): asked for by the swing's latest
+// command; the hook on the land check, if this build's check is the one known
+// (1) or not (2); when the swing last drove the player's mover; the swing's
+// last apex, the feet's height (under `telemetry`).
+std::atomic<bool> landingRoll{};
+uint32_t landingHook{};
+std::atomic<uint64_t> drivenAt{};
+landing_roll::Apex apex;
 uint32_t handle{};
 std::atomic<bool> enabled{};
 // Set when the module follows the player to another mover: the next step's
@@ -71,6 +86,16 @@ bool read(uintptr_t p, void* out, size_t n) {
         if (p < 0x10000)
             return false;
         std::memcpy(out, reinterpret_cast<void*>(p), n);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool write(uintptr_t p, const void* in, size_t n) {
+    __try {
+        if (p < 0x10000)
+            return false;
+        std::memcpy(reinterpret_cast<void*>(p), in, n);
         return true;
     } __except (EXCEPTION_EXECUTE_HANDLER) {
         return false;
@@ -157,6 +182,52 @@ uintptr_t handleAir(void* self, void* event) {
         d.airVertical = vertical;
         d.airGravity = acceleration;
         d.airDt = dt;
+        InterlockedIncrement64(&d.sequence);
+        ReleaseSRWLockExclusive(&telemetry);
+    }
+    return result;
+}
+// The game's land check out of its Fall state, for a landing that ends a
+// swing: through Spidy's flight the game stays in its Fall from the first web
+// on, so the check, which makes any landing after 6 s there a hard impact (the
+// stomp, the body still for a second), is shown a state younger than that, and
+// the drop measured from the swing's last apex (landing_roll.hpp). Both are
+// the game's own again when the call returns; the game's own falls (no step
+// driven for drivenMs) go through untouched.
+uintptr_t checkLanding(void* self) {
+    Guard guard;
+    const auto address = reinterpret_cast<uintptr_t>(self);
+    const auto now = GetTickCount64();
+    if (!enabled || !landingRoll || now >= deadline || !config.mover || !live() ||
+        pointer(address) != config.base + fallLocalTable || pointer(address + 8) != config.record ||
+        now - drivenAt.load() > landing_roll::drivenMs)
+        return landCheck(self);
+    double start{};
+    float from{};
+    if (!read(address + 0xd8, &start, sizeof(start)) || !read(address + 0x26c, &from, sizeof(from)) ||
+        !std::isfinite(start) || !std::isfinite(from))
+        return landCheck(self);
+    AcquireSRWLockShared(&telemetry);
+    const float top = apex.height();
+    ReleaseSRWLockShared(&telemetry);
+    const double shown = landing_roll::freshStart(start, stateAge(self));
+    const float drop = landing_roll::fallStart(from, top);
+    const bool startWritten = write(address + 0xd8, &shown, sizeof(shown));
+    const bool dropWritten = write(address + 0x26c, &drop, sizeof(drop));
+    const auto result = landCheck(self);
+    if (startWritten)
+        write(address + 0xd8, &start, sizeof(start));
+    if (dropWritten)
+        write(address + 0x26c, &from, sizeof(from));
+    uint8_t hard{};
+    if (result & 0xff) {
+        read(address + 0x311, &hard, 1);
+        AcquireSRWLockExclusive(&telemetry);
+        auto& d = SpidyMotionData;
+        InterlockedIncrement64(&d.sequence);
+        ++d.landings;
+        d.freshened += startWritten && shown != start;
+        d.hardImpacts += hard != 0;
         InterlockedIncrement64(&d.sequence);
         ReleaseSRWLockExclusive(&telemetry);
     }
@@ -263,6 +334,8 @@ uintptr_t query(void* self) {
     }
     const auto result = prequery(self);
     current = previous;
+    if (drive)
+        drivenAt = GetTickCount64();
     ++playerSteps;
     Vec3 requested{};
     read(config.mover + 0x11c, &requested, 12);
@@ -280,6 +353,8 @@ uintptr_t query(void* self) {
     d.collisionFlags = collision;
     d.grounded = groundedContact(contact);
     d.contact = contact;
+    apex.step(position.y, d.achievedVelocity.y, groundedContact(contact));
+    d.landingHook = landingHook;
     d.qpc = qpc.QuadPart;
     ++d.steps;
     d.controlled += drive;
@@ -348,7 +423,25 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyMotionStart(void* input) {
             result = 1003;
             break;
         }
-        const unsigned wanted = config.syncAirVelocity ? 4u : 2u;
+        // The land check the landing roll shows a younger Fall state (checkLanding):
+        // its entry, its read of where the drop began, its call for the
+        // state's age before the comparison with 6 s, and that age's own
+        // read of the start. A build whose check differs gets no hook, and
+        // its landings stay the game's (Data::landingHook 2).
+        constexpr uint8_t entry[] = {0x48, 0x8b, 0xc4, 0x48, 0x89, 0x58, 0x18, 0x48,
+                                     0x89, 0x70, 0x20, 0x55, 0x57, 0x41, 0x54, 0x41};
+        constexpr uint8_t dropRead[] = {0xf3, 0x44, 0x0f, 0x10, 0x93, 0x6c, 0x02, 0x00, 0x00};
+        constexpr uint8_t ageCall[] = {0x48, 0x8b, 0xcb, 0xe8, 0x05, 0xbb, 0x66, 0x01,
+                                       0x0f, 0x2f, 0x05, 0x3a, 0x3c, 0xdc, 0x02, 0x76};
+        constexpr uint8_t age[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0xe8, 0x72,
+                                   0xa3, 0x59, 0xff, 0xf2, 0x0f, 0x5c, 0x83, 0xd8, 0x00, 0x00, 0x00};
+        const bool landing = config.syncAirVelocity && signature(landCheckRva, entry, sizeof(entry)) &&
+                             signature(0xa709dc, dropRead, sizeof(dropRead)) &&
+                             signature(0xa70b53, ageCall, sizeof(ageCall)) &&
+                             signature(stateAgeRva, age, sizeof(age));
+        if (!hookCount)
+            landingHook = !config.syncAirVelocity ? 0u : landing ? 1u : 2u;
+        const unsigned wanted = config.syncAirVelocity ? (landing ? 5u : 4u) : 2u;
         if (hookCount && hookCount != wanted) {
             result = 1000;
             break;
@@ -360,11 +453,13 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyMotionStart(void* input) {
                 result = 1100 + s;
                 break;
             }
-            const uintptr_t rvas[] = {0x1fbe360, 0x1fbda50, 0xa7b3a0, 0x1f9db60};
+            const uintptr_t rvas[] = {0x1fbe360, 0x1fbda50, 0xa7b3a0, 0x1f9db60, landCheckRva};
             void* detours[] = {reinterpret_cast<void*>(query), reinterpret_cast<void*>(applyGravity),
-                               reinterpret_cast<void*>(handleAir), reinterpret_cast<void*>(readEvent)};
+                               reinterpret_cast<void*>(handleAir), reinterpret_cast<void*>(readEvent),
+                               reinterpret_cast<void*>(checkLanding)};
             void** originals[] = {reinterpret_cast<void**>(&prequery), reinterpret_cast<void**>(&gravity),
-                                  reinterpret_cast<void**>(&airEvent), reinterpret_cast<void**>(&eventRead)};
+                                  reinterpret_cast<void**>(&airEvent), reinterpret_cast<void**>(&eventRead),
+                                  reinterpret_cast<void**>(&landCheck)};
             for (unsigned i = 0; i < wanted; ++i) {
                 hooks[i] = reinterpret_cast<void*>(config.base + rvas[i]);
                 s = MH_CreateHook(hooks[i], detours[i], originals[i]);
@@ -380,6 +475,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyMotionStart(void* input) {
         request = reinterpret_cast<Request>(config.base + 0x1fc2e10);
         setTarget = reinterpret_cast<SetTarget>(config.base + 0x1fb88d0);
         timestep = reinterpret_cast<Timestep>(config.base + 0x16769f0);
+        stateAge = reinterpret_cast<StateAge>(config.base + stateAgeRva);
         deadline = config.durationMs ? GetTickCount64() + config.durationMs : UINT64_MAX;
         enabled = true;
         for (unsigned i = 0; i < hookCount; ++i) {
@@ -434,7 +530,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyMotionSubmit(void* input) {
     Command c{};
     if (!read(reinterpret_cast<uintptr_t>(input), &c, sizeof(c)) || c.magic != 0x534d564d || c.version != 1 ||
         c.bytes != sizeof(c) || !c.serial || c.enabled > 1 || c.leaseMs > 250 || (c.enabled && !c.leaseMs) ||
-        !finite(c.velocity) || length(c.velocity) > config.maxSpeed || c.reserved || c.reserved2)
+        !finite(c.velocity) || length(c.velocity) > config.maxSpeed || c.landingRoll > 1 || c.reserved2)
         return 2001;
     AcquireSRWLockExclusive(&control);
     DWORD result{};
@@ -444,6 +540,7 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyMotionSubmit(void* input) {
         result = 2003;
     else {
         command = c;
+        landingRoll = c.landingRoll != 0;
         commandDeadline = GetTickCount64() + c.leaseMs;
         commandStep = playerSteps;
     }
