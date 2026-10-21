@@ -2286,6 +2286,11 @@ def session(a, startup):
                 sample = snapshot(game, xr['SpidyXrData'])
                 if sample:
                     sample['seconds'] = time.monotonic()-started
+                    # The game's clock (QueryPerformanceCounter, as the swing and motion samples' qpc), so a
+                    # pad press lines up with them (tools/analyze_landings.py).
+                    counter = c.c_int64()
+                    c.windll.kernel32.QueryPerformanceCounter(c.byref(counter))
+                    sample['qpc'] = counter.value
                     appearance = appearance_snapshot(game, xr['SpidyAppearanceData']) or appearance
                     sample['appearance'] = appearance
                     body = body_snapshot(game, xr['SpidyBodyData']) or body
