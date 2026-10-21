@@ -606,7 +606,7 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
         {std::clamp(options.flipSpeed, 90, 480), {L"--flip-speed", 180}},
         {std::clamp(options.monitorRate, 0, static_cast<int>(maximumMonitorRate)),
          {L"--monitor-rate", static_cast<int>(defaultMonitorRate)}},
-        {std::clamp(options.swingModel, 0, 1), {L"--swing-model", 0}}};
+        {std::clamp(options.swingModel, 0, 2), {L"--swing-model", 0}}};
     for (const auto& [value, flag] : settings)
         if (value != flag.second) {
             args.emplace_back(flag.first);

@@ -189,8 +189,8 @@ constexpr const char* kWebButtons[] = {"Grip", "Trigger"};
 // How webs behave (SessionOptions::arcadeWebs: the second).
 constexpr const char* kWebStyles[] = {"Realistic", "Arcade"};
 // The swing's physics (SessionOptions::swingModel).
-constexpr const char* kSwingModels[] = {"Classic", "2.0"};
-constexpr int kSwingModelValues[] = {0, 1};
+constexpr const char* kSwingModels[] = {"Classic", "Classic + gentle reel", "2.0"};
+constexpr int kSwingModelValues[] = {0, 2, 1};
 constexpr const char* kWeights[] = {"40%", "60%", "80%", "100%", "125%", "150%", "200%", "250%", "300%"};
 constexpr int kWeightValues[] = {40, 60, 80, 100, 125, 150, 200, 250, 300};
 constexpr const char* kFlipSpeeds[] = {"90\xC2\xB0/s",  "120\xC2\xB0/s", "150\xC2\xB0/s", "180\xC2\xB0/s",
@@ -1777,12 +1777,13 @@ void App::options(ImVec2 origin, ImVec2 size) {
             stepCombo("##weight", kWeights, kWeightValues, static_cast<int>(std::size(kWeightValues)), &o.weight);
         });
         option("Swing model",
-               o.swingModel ? "2.0: an elastic web keeps the speed of a fall it catches, each swing speeds up and "
-                              "leaves faster than it came in, A jumps off a swing, and chaining moves builds "
-                              "momentum (a pulse in both hands: faster, lighter swings)."
-                            : "Classic: the swing as it was in 0.2.11. 2.0 tries an elastic web, a faster swing, A "
-                              "to jump off and momentum.",
-               S(150), [&] { stepCombo("##swingModel", kSwingModels, kSwingModelValues, 2, &o.swingModel); });
+               o.swingModel == 1   ? "2.0: an elastic web keeps the speed of a fall it catches, the game's own swing "
+                                     "gravity and boost, chaining moves builds momentum (a pulse in both hands), "
+                                     "and the gentle reel."
+               : o.swingModel == 2 ? "Classic with the gentle reel: the trigger draws you to the web without "
+                                     "throwing you up over it. Everything else is the classic swing."
+                                   : "Classic: Spidy's own swing. The gentle reel and 2.0 are the fork's.",
+               S(150), [&] { stepCombo("##swingModel", kSwingModels, kSwingModelValues, 3, &o.swingModel); });
         option("Two-hand pull",
                "Take hold of your web with the other hand, then draw that hand down the web to pull yourself up "
                "it a little, as the reel does; off, that hand only climbs the web.",

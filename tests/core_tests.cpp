@@ -1885,7 +1885,9 @@ int main() {
         // The fork's version 9 appends the swing model and the two-hand pull.
         Settings fork;
         check(fork.version == 9 && fork.bytes == 56 && validSettings(fork), "the fork's settings were refused");
-        fork.model = 2;
+        fork.model = 2; // classic with the gentle reel
+        check(validSettings(fork), "the gentle reel's swing model was refused");
+        fork.model = 3;
         check(!validSettings(fork), "an unknown swing model was accepted");
         fork.model = 1;
         fork.twoHandPull = 2;
@@ -13766,10 +13768,13 @@ int main() {
     // A web shot 45 degrees up ahead (+x) from a body going +x at 20 m/s: it
     // goes slack as the body flies toward the anchor, and pulls taut again
     // past it. Held for `seconds`, then let go (or, with jump, jumped off).
-    const auto swingAhead = [](SwingModel model, float seconds, bool jump = false) {
+    // gameJump: with the game's jump off (applyGameJumpOff), no model's since Oct 21 2026.
+    const auto swingAhead = [](SwingModel model, float seconds, bool jump = false, bool gameJump = false) {
         SwingConfig c;
         c.maxSpeed = 40;
         applySwingModel(c, model);
+        if (gameJump)
+            applyGameJumpOff(c);
         spidy::Swing s(c);
         Ceiling world;
         s.reset({{0, 35, 0}, {20, 0, 0}, false});
@@ -13805,12 +13810,19 @@ int main() {
             check(classic.jumpOffUp[i] == 0 && classic.jumpOffBoost[i] == 0, "the classic swing jumps off");
         SwingConfig c;
         applySwingModel(c, SwingModel::v2);
-        check(c.catchFrequency > 0 && c.swingCurve && c.swingFall < 1 && c.jumpOffBoost[1] > 0,
-              "2.0 is the classic swing");
+        check(c.catchFrequency > 0 && c.swingCurve && c.swingFall < 1 && c.reelSpin > 0, "2.0 is the classic swing");
+        for (int i = 0; i < 3; ++i)
+            check(c.jumpOffUp[i] == 0 && c.jumpOffBoost[i] == 0, "2.0 jumps off a swing (A is the Charge Jump)");
         static_cast<void>(spidy::Swing(c)); // a valid configuration
         applySwingModel(c, SwingModel::classic);
-        check(c.catchFrequency == 0 && c.swingFall == 1 && c.jumpOffUp[2] == 0 && !c.swingCurve,
+        check(c.catchFrequency == 0 && c.swingFall == 1 && c.jumpOffUp[2] == 0 && !c.swingCurve && c.reelSpin == 0,
               "2.0 stayed after classic");
+        // Classic with the gentle reel: only 2.0's winch.
+        applySwingModel(c, SwingModel::gentleReel);
+        check(c.reelSpin > 0 && c.reelFollows && c.catchFrequency == 0 && !c.swingCurve && !c.momentum &&
+                  c.boostTarget == 0 && c.swingFall == 1,
+              "the gentle reel brought more of 2.0 than its winch");
+        static_cast<void>(spidy::Swing(c));
     });
     test("a rigid web snaps taut and cuts the speed; an elastic one catches and keeps it", [&] {
         const auto rigid = swingAhead(SwingModel::classic, 1.6f), elastic = swingAhead(SwingModel::v2, 1.6f);
@@ -13911,11 +13923,12 @@ int main() {
                std::to_string(looseToward) + " on a loose one")
                   .c_str());
     });
-    test("the jump does nothing on a classic swing, and leaps off a 2.0 one", [&] {
+    test("the jump does nothing on a swing (A is the Charge Jump), and the game's jump off leaps off one", [&] {
         const auto classic = swingAhead(SwingModel::classic, 1.2f, true);
         check(classic.attached, "a jump let go of a classic web");
+        check(swingAhead(SwingModel::v2, 1.7f, true).attached, "a jump let go of a 2.0 web");
         // On the way up the arc, where a jump off pays most.
-        const auto v2 = swingAhead(SwingModel::v2, 1.7f, true), held = swingAhead(SwingModel::v2, 1.7f);
+        const auto v2 = swingAhead(SwingModel::v2, 1.7f, true, true), held = swingAhead(SwingModel::v2, 1.7f);
         check(!v2.attached && v2.ledger.jumpOff == 1 && v2.ledger.jump > 0, "the jump did not leap off the swing");
         // The lowest floor (the game's 12 m/s under its 20 m/s^2 after a low
         // jump: 12 x sqrt(9.81 / 20)), then two steps of gravity.
@@ -13930,6 +13943,7 @@ int main() {
         const auto jumped = [](Vec3 velocity, Vec3 stick = {}, bool fresh = false) {
             SwingConfig c;
             applySwingModel(c, SwingModel::v2);
+            applyGameJumpOff(c);
             if (!fresh)
                 c.jumpOffSwing = 0;
             spidy::Swing s(c);
@@ -14107,6 +14121,8 @@ int main() {
             SwingConfig c;
             c.maxSpeed = 30;
             applySwingModel(c, model);
+            if (model == SwingModel::v2)
+                applyGameJumpOff(c); // the jumps off fill the meter
             spidy::Swing s(c);
             Ceiling world;
             s.reset({{0, 35, 0}, {15, 0, 0}, false});

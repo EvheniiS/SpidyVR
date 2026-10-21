@@ -312,10 +312,12 @@ constexpr int maxBends = 6;
 // meter, from the game's code (Oct 13 2026) and scaled to the player's
 // gravity (SwingConfig::gameFall); and a winch that waits for the body and
 // spins it up gently (reelSpin).
-enum class SwingModel : uint32_t { classic, v2 };
+// gentleReel: the classic swing with only 2.0's winch (reelFollows,
+// reelSpin), the part of 2.0 that was felt most (Oct 15 2026).
+enum class SwingModel : uint32_t { classic, v2, gentleReel };
 inline void applySwingModel(SwingConfig& c, SwingModel model) {
     const SwingConfig classic;
-    const bool v2 = model == SwingModel::v2;
+    const bool v2 = model == SwingModel::v2, gentle = v2 || model == SwingModel::gentleReel;
     c.catchFrequency = v2 ? .6f : classic.catchFrequency;
     // No bounce: the game's rope never springs the body back toward the
     // anchor. Unbounced, the spring is nearly critically damped and stiffer;
@@ -324,31 +326,45 @@ inline void applySwingModel(SwingConfig& c, SwingModel model) {
     c.catchBounce = v2 ? 0.f : classic.catchBounce;
     c.catchKeep = v2 ? 1.f : classic.catchKeep;
     c.catchDepth = v2 ? 3.f : classic.catchDepth;
-    c.reelFollows = v2 || classic.reelFollows;
+    c.reelFollows = gentle || classic.reelFollows;
     // 6.9 m/s^2 at real gravity: the session's reels would have spun up 11 m
     // a reel (24 at p90); a reel slower than 0.43 x the rope's length in m/s
     // (8.6 m/s on 20 m) is untouched.
-    c.reelSpin = v2 ? .7f : classic.reelSpin;
+    c.reelSpin = gentle ? .7f : classic.reelSpin;
     c.boostTarget = v2 ? 10.f : classic.boostTarget;
     c.momentum = v2 || classic.momentum;
     c.momentumTime = v2 ? 1.5f : classic.momentumTime;
     c.swingCurve = v2 || classic.swingCurve;
     c.swingFall = v2 ? 24.f / 26 : classic.swingFall;
     c.swingRise = classic.swingRise;
-    // SwingReleaseParamSet Low / Mid / High: JumpBoost, VertFloorJump; the
-    // gravity after a jump (20 / 38 / 45); JumpBoostXZ 1.5. Bands at
-    // ReleaseAngleLowFinal 7 and HighStart 45 degrees (Fall, below -10, is
-    // Low's again).
+    // No model jumps off a swing since Oct 21 2026: A there is upstream's
+    // Charge Jump (and realistic flips' air brake). applyGameJumpOff still
+    // has the game's numbers.
+    for (int i = 0; i < 3; ++i) {
+        c.jumpOffUp[i] = classic.jumpOffUp[i];
+        c.jumpOffFloor[i] = classic.jumpOffFloor[i];
+        c.jumpOffGravity[i] = classic.jumpOffGravity[i];
+        c.jumpOffBoost[i] = classic.jumpOffBoost[i];
+    }
+    c.jumpOffSwing = classic.jumpOffSwing;
+    c.jumpOffMid = classic.jumpOffMid;
+    c.jumpOffHigh = classic.jumpOffHigh;
+}
+// The game's jump off a swing (2.0's until Oct 21 2026): SwingReleaseParamSet
+// Low / Mid / High: JumpBoost, VertFloorJump; the gravity after a jump (20 /
+// 38 / 45); JumpBoostXZ 1.5. Bands at ReleaseAngleLowFinal 7 and HighStart 45
+// degrees (Fall, below -10, is Low's again).
+inline void applyGameJumpOff(SwingConfig& c) {
     constexpr float up[3]{8, 20, 24}, floor[3]{12, 22, 30}, after[3]{20, 38, 45}, along[3]{1.5f, 1.5f, 1.5f};
     for (int i = 0; i < 3; ++i) {
-        c.jumpOffUp[i] = v2 ? up[i] : classic.jumpOffUp[i];
-        c.jumpOffFloor[i] = v2 ? floor[i] : classic.jumpOffFloor[i];
-        c.jumpOffGravity[i] = v2 ? after[i] : classic.jumpOffGravity[i];
-        c.jumpOffBoost[i] = v2 ? along[i] : classic.jumpOffBoost[i];
+        c.jumpOffUp[i] = up[i];
+        c.jumpOffFloor[i] = floor[i];
+        c.jumpOffGravity[i] = after[i];
+        c.jumpOffBoost[i] = along[i];
     }
-    c.jumpOffSwing = v2 ? .5f : classic.jumpOffSwing; // the soft catch's end: a swing from here
-    c.jumpOffMid = v2 ? 7.f : classic.jumpOffMid;
-    c.jumpOffHigh = v2 ? 45.f : classic.jumpOffHigh;
+    c.jumpOffSwing = .5f; // the soft catch's end: a swing from here
+    c.jumpOffMid = 7;
+    c.jumpOffHigh = 45;
 }
 // The game's swing carries a fall into the swing that catches it: its speed
 // limit for the swing rises with the fall speed when the web attaches

@@ -545,7 +545,7 @@ Settings loadSettings() {
         else if (key == "trigger_webs") o.triggerWebs = number() != 0;
         else if (key == "arcade_webs") o.arcadeWebs = number() != 0;
         else if (key == "wall_run") o.wallRun = number() != 0;
-        else if (key == "swing_model") o.swingModel = std::clamp(number(), 0, 1);
+        else if (key == "swing_model") o.swingModel = std::clamp(number(), 0, 2);
         else if (key == "two_hand_pull") o.twoHandPull = number() != 0;
         else if (key == "game_depth_of_field") o.gameDepthOfField = number() != 0;
         else if (key == "game_sharpening") o.gameSharpening = number() != 0;

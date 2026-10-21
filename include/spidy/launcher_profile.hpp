@@ -72,7 +72,7 @@ inline constexpr ProfileSetting profileSettings[] = {
     launcherOption("weight", Item::weight, 40, 300, &SessionOptions::weight),
     launcherOption("wall_run", Item::none, &SessionOptions::wallRun),
     // The fork's launcher options on how Spidy swings, which the tab has no row for either.
-    launcherOption("swing_model", Item::none, 0, 1, &SessionOptions::swingModel),
+    launcherOption("swing_model", Item::none, 0, 2, &SessionOptions::swingModel),
     launcherOption("two_hand_pull", Item::none, &SessionOptions::twoHandPull),
     launcherOption("snap_turn", Item::snapTurn, 0, 90, &SessionOptions::snapTurn),
     launcherOption("smooth_turn", Item::smoothTurn, 0, 360, &SessionOptions::smoothTurn),
@@ -346,7 +346,7 @@ inline std::string profileSettingValue(const ProfileSetting& s, int value) {
     if (s.item == vr_settings::Item::swingSpeed)
         return std::to_string(value) + " M/S";
     if (s.key == "swing_model")
-        return value ? "2.0" : "CLASSIC";
+        return value == 1 ? "2.0" : value == 2 ? "CLASSIC + GENTLE REEL" : "CLASSIC";
     std::span<const char* const> choices;
     if (s.item != vr_settings::Item::none)
         for (const auto& row : vr_settings::rows())

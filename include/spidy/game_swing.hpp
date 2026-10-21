@@ -352,7 +352,7 @@ inline bool validSettings(const Settings& s) {
         s.grab <= 1 && std::isfinite(s.maxSpeed) && s.maxSpeed > 0 && s.maxSpeed <= motionSpeedLimit &&
         s.airWebs <= 1 && std::isfinite(s.gravity) && s.gravity >= 0 && s.gravity <= maxGravity &&
         s.walls <= 4 && s.physical <= 1 && s.noBlows <= 3 && s.arcade <= 1 && s.handClimb <= 1 &&
-        s.model <= static_cast<uint32_t>(SwingModel::v2) && s.twoHandPull <= 1;
+        s.model <= static_cast<uint32_t>(SwingModel::gentleReel) && s.twoHandPull <= 1;
 }
 static_assert(sizeof(WebState) == 28 && sizeof(SwingLedger) == 96 && sizeof(Data) == 392 &&
               offsetof(Data, wall) == 240 && offsetof(Data, catches) == 272 && offsetof(Data, last) == 288 &&

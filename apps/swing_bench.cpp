@@ -246,7 +246,7 @@ int main(int argc, char** argv) {
         taut |= std::string(argv[i]) == "taut";
     }
     OpenWorld world;
-    for (const auto model : {SwingModel::classic, SwingModel::v2}) {
+    for (const auto model : {SwingModel::classic, SwingModel::gentleReel, SwingModel::v2}) {
         SwingConfig config;
         // The game's physics (game_swing::physicsConfig).
         config.gravity = g;
@@ -259,7 +259,7 @@ int main(int argc, char** argv) {
         config.groundClearance = taut ? 1.4f : 0.f;
         applySwingModel(config, model);
         std::printf("%s swing (gravity %.2f, limit %.0f m/s%s%s)\n",
-                    model == SwingModel::v2 ? "2.0" : "Classic", g, limit,
+                    model == SwingModel::v2 ? "2.0" : model == SwingModel::gentleReel ? "Classic + gentle reel" : "Classic", g, limit,
                     native ? ", frames as the game runs them" : "",
                     taut ? ", taut webs and near misses" : "");
         Swing s(config);

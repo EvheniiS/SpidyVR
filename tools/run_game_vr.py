@@ -1835,9 +1835,10 @@ def main():
     p.add_argument('--arcade-webs', action='store_true',
                    help='Arcade webs (WEB STYLE: ARCADE): webs go through lamp posts, signs, cars and other thin or '
                         'loose things, and swings stay above the street')
-    p.add_argument('--swing-model', type=int, default=0, choices=(0, 1),
-                   help='The swing: 0 classic (0.2.11), 1 2.0 (an elastic web that keeps the speed of a fall it catches, '
-                        'a swing that leaves faster than it came in, A jumps off a swing)')
+    p.add_argument('--swing-model', type=int, default=0, choices=(0, 1, 2),
+                   help='The swing: 0 classic, 1 2.0 (an elastic web that keeps the speed of a fall it catches, '
+                        "the game's swing gravity, boost and momentum, the gentle reel), 2 classic with only 2.0's gentle "
+                        'reel (the trigger draws you to the web without throwing you over it)')
     p.add_argument('--two-hand-pull', action='store_true',
                    help="The hand that takes hold of the other hand's web, drawn down it, winds the web in, as "
                         'the trigger does: a little, a pull at a time')
@@ -1917,8 +1918,8 @@ def main():
         p.error('Use a weight of 40..300% of real gravity')
     if not 90 <= a.flip_speed <= 480:
         p.error('Use a flip speed of 90..480 degrees a second')
-    if a.swing_model not in (0, 1):
-        p.error('Use swing model 0 (classic) or 1 (2.0)')
+    if a.swing_model not in (0, 1, 2):
+        p.error('Use swing model 0 (classic), 1 (2.0) or 2 (classic with the gentle reel)')
     if (a.eye_height == 0) != (a.arm_length == 0) or a.eye_height and (
             not EYE_HEIGHTS_MM[0] <= a.eye_height <= EYE_HEIGHTS_MM[1] or
             not ARM_LENGTHS_MM[0] <= a.arm_length <= ARM_LENGTHS_MM[1]):

@@ -767,7 +767,7 @@ int main() {
         applyProfile(profileOf(PlaySettings{}), classic);
         check(classic.options.swingModel == 0 && !classic.options.twoHandPull, "switching back kept 2.0");
         const auto clamped = readProfile("swing_model=7\ntwo_hand_pull=on\n");
-        check(clamped && clamped->values[at("swing_model")] == 1 && clamped->values[at("two_hand_pull")] == 1,
+        check(clamped && clamped->values[at("swing_model")] == 2 && clamped->values[at("two_hand_pull")] == 1,
               "the swing model taken to its range, the pull's switch by name");
         const std::vector<ProfileChange> expected{{"SWING MODEL", "CLASSIC", "2.0"},
                                                   {"TWO-HAND PULL", "OFF", "ON"}};

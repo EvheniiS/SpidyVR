@@ -65,7 +65,9 @@ the protocol versions are renumbered against upstream at that time.
 | Swing model 2.0 on 0.3.7's taut webs, near misses and one web in both hands | merge | Classic (2.0 opt-in) | yes, Oct 15 21:32: inertia barely different from upstream's (its taut webs fix most catches too) |
 | Swing model 2.0, dive and two-hand pull on 0.4.1's flips, wall climbing and profiles | merge | Classic (2.0 opt-in) | no |
 | Swing model 2.0, dive and two-hand pull on 0.4.0's arcade webs | merge | Classic (2.0 opt-in) | no |
-| Two-hand pull: the hand that grabs your web pulls you up it | this commit | off (launcher toggle) | no |
+| Two-hand pull ("web pull"): the hand that grabs your web pulls you up it | `b79cc46` | off (launcher toggle) | yes, Oct 21: "really liked" |
+| Swing model "Classic + gentle reel": the classic swing with only 2.0's gentle reel | this commit | Classic | no |
+| 2.0 no longer jumps off a swing (A is upstream's Charge Jump) | this commit | — | no |
 | Swing model 2.0 + swing ledger | `91afe65` | Classic (2.0 opt-in) | yes, Oct 11: "felt pretty good" |
 | Swing model 2.0, round 2: speed boost, momentum meter | `28740bc` | Classic (2.0 opt-in) | no |
 | Swing model 2.0, closer to the game's code (boost, gravity, catch, jump off) | `6070651` `c345f36` `933748e` `645b85d` | Classic (2.0 opt-in) | yes, Oct 13 02:51: feels better |
@@ -75,6 +77,19 @@ the protocol versions are renumbered against upstream at that time.
 | Log which window takes the foreground | `2248215` | — (diagnostic) | yes: caught `msrdc.exe` (WSLg) |
 
 ## Each change
+
+**Classic + gentle reel, and no jump off** (Oct 21). After the 0.4.1 merge
+he could barely feel 2.0's swing; what he liked was the gentle trigger reel
+(Oct 15) and the two-hand pull. The launcher's Swing model now has a third
+choice, **Classic + gentle reel** (`SwingModel::gentleReel`, value 2 in
+`swing_model`, `--swing-model 2`, the same settings word): upstream's swing
+exactly, plus 2.0's winch only (`reelFollows`, `reelSpin` 0.7 g). Bench
+(9.81, limit 40, taut): a reel through a 20 m/s swing throws 8.6 m (2.0 8.5,
+Classic 15.2), at 30 m/s 12.8 (2.0 12.4, Classic 21.8); every other line is
+Classic's. And no model jumps off a swing any more: A there is upstream's
+Charge Jump and realistic flips' air brake. The game's jump off stays in
+`applyGameJumpOff` (tests, and to bring back). 2.0's taut grip + A chain no
+longer climbs (181 m before).
 
 **Smoothness probe** (`f40cd5b`, diagnostic). `XrTimingData` v2 adds 0.5 ms histograms of
 the gap between consecutive new scene pairs (menus and the first 30 frames
