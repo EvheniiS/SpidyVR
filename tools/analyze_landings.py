@@ -19,6 +19,7 @@ check for it, `f` it showed that check a younger Fall state (the swing chain had
 A landing that took the game's roll and run moves on at once: its stall is under 0.3 s.
 """
 import bisect
+import collections
 import json
 import math
 import statistics
@@ -30,6 +31,10 @@ QPC = 1e7
 
 def horizontal(v):
     return math.hypot(v[0], v[2])
+
+
+WHY = ((2, 'no window'), (4, 'option off'), (8, 'not steering'), (16, 'calibrating'), (32, 'on a wall'),
+       (64, 'own stick'), (128, 'walking'), (256, 'no way to send'))
 
 
 def landings(report):
@@ -82,6 +87,10 @@ def landings(report):
                     for k in ('landings', 'freshened', 'hard_impacts')}
             roll = (('s' if stick else '') + ('c' if seen['landings'] else '') + ('f' if seen['freshened'] else '')
                     + ('H' if seen['hard_impacts'] else '')) or '-'
+            # What held the stick back (Data::landing >> 8, from Oct 22 2026's second build on).
+            why = swing[i].get('landing', 0) >> 8
+            if why and not why & 1:
+                roll += ' (' + ','.join(name for bit, name in WHY if why & bit) + ')'
         out.append({'t': (t0 - swing[0]['qpc']) / QPC, 'carried': carried, 'down': down,
                     'stall': stall if stall is not None else (end - t0) / QPC, 'after': max(after, default=0),
                     'press': press, 'jumped': jumped, 'height': swing[i]['position'][1], 'pads': bool(pads),
@@ -132,6 +141,10 @@ def main(paths):
                   f"land check seen {sum('c' in l['roll'] for l in rolling)}, made younger "
                   f"{sum('f' in l['roll'] for l in rolling)}, hard impact anyway "
                   f"{sum('H' in l['roll'] for l in rolling)}")
+        held = collections.Counter(part for l in rolling if '(' in l['roll']
+                                   for part in l['roll'].split('(', 1)[1].rstrip(')').split(','))
+        if held:
+            print('Stick held back by: ' + ', '.join(f'{name} {n}' for name, n in held.most_common()))
 
 
 if __name__ == '__main__':

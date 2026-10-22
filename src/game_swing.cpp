@@ -56,6 +56,7 @@ uint32_t swingModel{}; // the solver's SwingModel (Settings::model)
 uint32_t landingRoll{};
 Vec3 landingTravel{};
 uint32_t landings{}, landingSticks{};
+uint32_t landingWhy{}; // the last landing's Command::landingStick (Data::landing >> 8)
 // The game's grasp of a pressed body, latched (see `grasped` in visit): since
 // when, and the body's height then. Zero: none.
 uint64_t graspedAt{};
@@ -728,7 +729,8 @@ void visit(const native_rays::QueryContext& world) {
         if (landingRoll && body.grounded &&
             length(Vec3{landingTravel.x, 0, landingTravel.z}) >= landing_roll::minSpeed) {
             ++landings;
-            landingSticks += c.landingStick != 0;
+            landingSticks += (c.landingStick & 1u) != 0;
+            landingWhy = c.landingStick & landing_roll::whyBits;
         }
         relinquishMotion();
     }
@@ -822,7 +824,7 @@ void visit(const native_rays::QueryContext& world) {
         d.jumpOffs += event.kind == EventKind::JumpOff;
     }
     d.model = swingModel;
-    d.landing = (landingSoon ? 1u : 0u) | (landingRoll ? 2u : 0u);
+    d.landing = (landingSoon ? 1u : 0u) | (landingRoll ? 2u : 0u) | (landingWhy << 8);
     d.landings = landings;
     d.landingSticks = landingSticks;
     d.last = solver.lastSwing();

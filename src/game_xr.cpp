@@ -955,6 +955,8 @@ DWORD WINAPI run(void*) {
         // whether it went out on the last frame (game_swing::Command::landingStick).
         landing_roll::Window landingWindow;
         bool landingStickSent{};
+        uint32_t landingWhy{};
+
         game_swing::Bends swingBends;
         game_swing::ClimbData climbState;
         game_swing::ClimbPulses climbPulses;
@@ -2076,7 +2078,7 @@ DWORD WINAPI run(void*) {
                                 : 1.f / 90.f;
                         input.jump = motion.swing.jump;
                         input.dive = dive.diving();
-                        input.landingStick = landingStickSent ? 1u : 0u;
+                        input.landingStick = landingWhy;
                         input.move = motion.swing.move;
                         input.trackingYaw = motion.swing.trackingYaw;
                         input.tilt = motion.swing.tilt;
@@ -2789,18 +2791,24 @@ DWORD WINAPI run(void*) {
                         // travel, the one thing that has its land check pick its roll and run
                         // over its stop-dead landing. Never in place of the player's own.
                         landingStickSent = false;
-                        if (const auto travel = landingWindow.update(
-                                GetTickCount64(), swingState.landing & 1u, swingState.owned != 0,
-                                swingState.grounded != 0, swingState.velocity);
-                            travel && config.landingRoll && steering && !calibrationInput && !onWall &&
-                            !landing_roll::playerPushes(frame.hands[0].stickX, frame.hands[0].stickY) &&
-                            std::hypot(walk.right, walk.forward) < .1f)
-                            if (const auto stick =
-                                    landing_roll::stickAlong(*travel, {camera[8], 0, camera[10]})) {
-                                walk.right = stick->right;
-                                walk.forward = stick->forward;
-                                landingStickSent = true;
-                            }
+                        const auto travel = landingWindow.update(GetTickCount64(), swingState.landing & 1u,
+                                                                 swingState.owned != 0, swingState.grounded != 0,
+                                                                 swingState.velocity);
+                        const bool pushes = landing_roll::playerPushes(frame.hands[0].stickX, frame.hands[0].stickY);
+                        const bool walking = std::hypot(walk.right, walk.forward) >= .1f;
+                        const auto stick = travel ? landing_roll::stickAlong(*travel, {camera[8], 0, camera[10]})
+                                                  : std::nullopt;
+                        if (travel && config.landingRoll && steering && !calibrationInput && !onWall && !pushes &&
+                            !walking && stick) {
+                            walk.right = stick->right;
+                            walk.forward = stick->forward;
+                            landingStickSent = true;
+                        }
+                        // What kept the stick back, for the landing's record (game_swing::Command::landingStick;
+                        // Oct 22 2026: 48 landings, none with the stick, though the swing foresaw 44).
+                        landingWhy = landing_roll::why(landingStickSent, travel.has_value(), config.landingRoll != 0,
+                                                       steering, calibrationInput, onWall, pushes, walking,
+                                                       stick.has_value());
                         // While a use is under way the game's crawl is where the
                         // offer was checked: the stick does not walk him off it.
                         if (offerUse.busy())

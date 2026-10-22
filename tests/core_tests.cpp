@@ -4127,8 +4127,10 @@ int main() {
         bad = c;
         bad.landingStick = 1;
         check(game_swing::valid(bad), "a version 6 command with the landing roll's stick was refused");
-        bad.landingStick = 2;
-        check(!game_swing::valid(bad), "a landing stick word of 2 was accepted");
+        bad.landingStick = 64 | 8; // held back: the player's own stick, not steering
+        check(game_swing::valid(bad), "a landing stick word with what held it back was refused");
+        bad.landingStick = 0x200;
+        check(!game_swing::valid(bad), "a landing stick word past its bits was accepted");
         bad.landingStick = 1;
         bad.dive = 0;
         bad.version = 5;
@@ -4173,6 +4175,16 @@ int main() {
         nothing.enabled = false;
         check(!touchdownSoon(nothing, {0, 2, 0}, {10, -10, 0}), "a touchdown on nothing");
         check(!touchdownSoon(street, {0, 2, 0}, {NAN, -10, 0}), "a touchdown at no speed");
+    });
+    test("the landing roll says what held its stick back", [] {
+        using namespace landing_roll;
+        check(why(true, true, true, true, false, false, false, false, true) == 1, "a sent stick is not just bit 0");
+        check(why(false, true, true, true, false, false, false, false, true) == 0, "nothing held back says something");
+        check(why(false, true, true, false, false, false, true, false, true) == (8u | 64u),
+              "not steering and the player's own stick were not both told");
+        check(why(false, false, false, true, true, true, false, true, false) == (2u | 4u | 16u | 32u | 128u | 256u),
+              "a reason went missing");
+        check(why(false, false, false, false, true, true, true, true, false) <= whyBits, "past the command's bits");
     });
     test("the landing roll's stick points along the travel as the game reads its stick", [] {
         using namespace landing_roll;
@@ -6507,14 +6519,18 @@ int main() {
         };
         const auto [low,lowLeapt]=leap(.15f,{},standing);
         check(lowLeapt,"no leap");
-        near(low.velocity.y,9.9f,.01f);near(std::hypot(low.velocity.x,low.velocity.z),0);
+        const SwingConfig given;
+        near(low.velocity.y,given.leapUp+(given.leapUpFull-given.leapUp)*.15f,.01f);
+        near(std::hypot(low.velocity.x,low.velocity.z),0);
+        // Twice upstream's height (9 and 15 m/s): sqrt(2) times the speed.
+        near(given.leapUp,9*std::sqrt(2.f),.01f);near(given.leapUpFull,15*std::sqrt(2.f),.01f);
         const auto [high,highLeapt]=leap(1,{},standing);
         check(highLeapt,"no full leap");
-        near(high.velocity.y,15,.01f);
+        near(high.velocity.y,given.leapUpFull,.01f);
         check(high.target.y>.2f,"the leap did not ask the body up");
         const auto [far,farLeapt]=leap(1,{0,0,-1},standing);
         check(farLeapt,"no leap forward");
-        near(far.velocity.z,-12,.01f);near(far.velocity.y,15,.01f);
+        near(far.velocity.z,-12,.01f);near(far.velocity.y,given.leapUpFull,.01f);
         check(!leap(1,{},{{0,5,0},{},false}).second,"a leap in the air");
         // It counts once, however long it is held out; another needs it let go first.
         Swing s(inert());Input in;in.leap=.5f;

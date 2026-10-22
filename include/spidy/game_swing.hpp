@@ -418,7 +418,7 @@ inline bool valid(const Command& c) {
         !std::isfinite(c.leap) || c.leap < 0 || c.leap > 1 || !finite(c.look) || length(c.look) > 1.01f ||
         !c.serial || c.focused > 1 || c.jump > 1 || c.leaseMs > 250 || (c.focused && !c.leaseMs) ||
         !finite(c.move) || length(c.move) > 1.001f || !std::isfinite(c.trackingYaw) || c.asks > 1 ||
-        c.dive > 1 || (c.version < 6 && c.dive) || c.landingStick > 1 || (c.version < 6 && c.landingStick) ||
+        c.dive > 1 || (c.version < 6 && c.dive) || c.landingStick > 0x1ff || (c.version < 6 && c.landingStick) ||
         !std::isfinite(c.sampleSeconds) || c.sampleSeconds <= 0 || c.sampleSeconds > .1f ||
         (c.focused && !c.sampleTimeNs) || !std::isfinite(tilt) || tilt < .99f || tilt > 1.01f)
         return false;

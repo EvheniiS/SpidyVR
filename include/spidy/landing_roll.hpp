@@ -105,6 +105,18 @@ inline bool playerPushes(float x, float y) {
 // When the stick goes out, from the swing's feedback each frame: while the swing has the body and predicts
 // a touchdown (soonHoldMs at most), and for afterMs after it hands a body moving fast enough to the game on
 // the ground. The travel is the swing's velocity while it had the body.
+// Command::landingStick: bit 0 the stick went out; else what held it back: no window (2), the option off
+// (4), not steering (8), calibrating (16), on a wall (32), the player's own stick (64), another walk (128),
+// no way to send it (too slow, no camera: 256). The swing keeps a landing's bits in Data::landing >> 8.
+constexpr uint32_t whyBits = 0x1ff;
+inline uint32_t why(bool sent, bool window, bool option, bool steering, bool calibrating, bool wall, bool pushes,
+                    bool walking, bool stick) {
+    if (sent)
+        return 1;
+    return (window ? 0u : 2u) | (option ? 0u : 4u) | (steering ? 0u : 8u) | (calibrating ? 16u : 0u) |
+           (wall ? 32u : 0u) | (pushes ? 64u : 0u) | (walking ? 128u : 0u) | (stick ? 0u : 256u);
+}
+
 class Window {
   public:
     // soon: the swing predicts a touchdown (game_swing::Data::landing bit 0); owned: the swing has the body;
