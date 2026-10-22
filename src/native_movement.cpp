@@ -366,8 +366,11 @@ uintptr_t query(void* self) {
     ReleaseSRWLockExclusive(&telemetry);
     return result;
 }
+// The longest pattern checked: a longer one could never match (the landing
+// check's 22-byte age read did not, Oct 21 2026), so each is held to it below.
+constexpr size_t signatureBytes = 32;
 bool signature(uintptr_t rva, const uint8_t* expected, size_t n) {
-    uint8_t bytes[16]{};
+    uint8_t bytes[signatureBytes]{};
     return n <= sizeof(bytes) && read(config.base + rva, bytes, n) && !std::memcmp(bytes, expected, n);
 }
 DWORD disable() {
@@ -435,6 +438,8 @@ extern "C" __declspec(dllexport) DWORD WINAPI SpidyMotionStart(void* input) {
                                        0x0f, 0x2f, 0x05, 0x3a, 0x3c, 0xdc, 0x02, 0x76};
         constexpr uint8_t age[] = {0x40, 0x53, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0xd9, 0xe8, 0x72,
                                    0xa3, 0x59, 0xff, 0xf2, 0x0f, 0x5c, 0x83, 0xd8, 0x00, 0x00, 0x00};
+        static_assert(sizeof(entry) <= signatureBytes && sizeof(dropRead) <= signatureBytes &&
+                      sizeof(ageCall) <= signatureBytes && sizeof(age) <= signatureBytes);
         const bool landing = config.syncAirVelocity && signature(landCheckRva, entry, sizeof(entry)) &&
                              signature(0xa709dc, dropRead, sizeof(dropRead)) &&
                              signature(0xa70b53, ageCall, sizeof(ageCall)) &&

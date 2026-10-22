@@ -2438,10 +2438,12 @@ def session(a, startup):
                     movement = motion_snapshot(game, motion['SpidyMotionData'])
                     if movement and movement['steps'] and (not motion_samples or movement['steps'] != motion_samples[-1]['steps']):
                         motion_samples.append(movement)
-                        if a.landing_roll and movement.get('landing_hook') == 2 and not landing_hook_told:
+                        if movement.get('landing_hook') in (1, 2) and not landing_hook_told:
                             landing_hook_told = True
-                            print("Landing roll: the game's land check is not the one this build knows, so it "
-                                  "was left alone; landings stay the game's own (the stick still goes out).",
+                            on = 'on' if a.landing_roll else 'off (LANDING ROLL in the launcher)'
+                            print(f"Landing roll {on}: the game's land check is hooked." if movement['landing_hook'] == 1
+                                  else "Landing roll: the game's land check is not the one this build knows, so it "
+                                       "was left alone; landings stay the game's own (the stick still goes out).",
                                   flush=True)
                     # What the headset showed: the newest copy of the left eye, when there is a new one.
                     shot = eye_snapshot(game, xr['SpidyXrSnapshot'])
