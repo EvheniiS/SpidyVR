@@ -404,7 +404,7 @@ Moving
                          On the ground the jump is made as you let A go
   Hold A ............... a charged leap: hold A on the ground (your hands
                          buzz as it builds, for most of a second) and let
-                         go. You leap 4 to 11 m high by how long you held,
+                         go. You leap 8 to 23 m high by how long you held,
                          and forward too with the left stick tilted. It is
                          Spidy's own: the game's Charge Jump is a skill a
                          save may not have

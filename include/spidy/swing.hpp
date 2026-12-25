@@ -43,9 +43,12 @@ struct SwingConfig {
     float yankSpeed = 1.3f, yankDistance = .14f, yankWindow = .25f, zipMultiplier = 3.5f, maxZipImpulse = 12;
     float jumpSpeed = 6, pointLaunchWindow = .25f, zipLandingWindow = 1.2f;
     // A charged leap from the ground (Input::leap): up at leapUp for the
-    // least charge and leapUpFull for a full one (4 and 11.5 m high at real
-    // gravity), and along the stick at up to leapForward.
-    float leapUp = 9, leapUpFull = 15, leapForward = 12;
+    // least charge and leapUpFull for a full one (8 and 23 m high at real
+    // gravity), and along the stick at up to leapForward. The fork's: twice
+    // upstream's height (4 and 11.5 m), so sqrt(2) times its 9 and 15 m/s.
+    float leapUp = 9 * 1.41421356f, leapUpFull = 15 * 1.41421356f, leapForward = 12;
+    // SPIDY RUN JUMP's plain jump off a run: upstream's leapUp, not raised.
+    float runJumpUp = 9;
     float fixedStep = 1.0f / 120.0f;
     // A held web lets go only when something stays between the body and the
     // anchor this long. Hits this close to the anchor (or a tenth of the rope,

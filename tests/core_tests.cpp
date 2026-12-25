@@ -9789,14 +9789,14 @@ int main() {
         };
         const auto [low,lowLeapt]=leap(.15f,{},standing);
         check(lowLeapt,"no leap");
-        near(low.velocity.y,9.9f,.01f);near(std::hypot(low.velocity.x,low.velocity.z),0);
+        near(low.velocity.y,9.9f*1.41421356f,.01f);near(std::hypot(low.velocity.x,low.velocity.z),0);
         const auto [high,highLeapt]=leap(1,{},standing);
         check(highLeapt,"no full leap");
-        near(high.velocity.y,15,.01f);
+        near(high.velocity.y,15*1.41421356f,.01f);
         check(high.target.y>.2f,"the leap did not ask the body up");
         const auto [far,farLeapt]=leap(1,{0,0,-1},standing);
         check(farLeapt,"no leap forward");
-        near(far.velocity.z,-12,.01f);near(far.velocity.y,15,.01f);
+        near(far.velocity.z,-12,.01f);near(far.velocity.y,15*1.41421356f,.01f);
         check(!leap(1,{},{{0,5,0},{},false}).second,"a leap in the air");
         // It counts once, however long it is held out; another needs it let go first.
         Swing s(inert());Input in;in.leap=.5f;
@@ -9877,7 +9877,7 @@ int main() {
             return sw.predictNativeStep(1.f / 60, in, w, running).velocity;
         };
         near(leap(false).z, -12, .01f);
-        near(leap(false).y, 15, .01f);
+        near(leap(false).y, 15 * 1.41421356f, .01f);
         near(leap(true).z, -(9 + 12 * .6f) * 1.3f, .01f);
         Swing sw(inert());
         check(!sw.momentumLeapEnabled(), "momentum leap on by default");
@@ -10084,7 +10084,7 @@ int main() {
         Input jump = in;
         jump.jump = true;
         const auto out = sw.predictNativeStep(1.f / 90, jump, w, {{0, 1, -.5f}, run, true});
-        check(!sw.groundRunning() && sw.runJumping() && out.valid && out.velocity.y > 5,
+        check(!sw.groundRunning() && sw.runJumping() && out.valid && out.velocity.y > 5 && out.velocity.y < 9.1f,
               "A did not jump at once on the press's own step");
         check(std::hypot(out.velocity.x, out.velocity.z) > .9f * std::hypot(run.x, run.z),
               "the run's speed not kept");

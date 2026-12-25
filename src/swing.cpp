@@ -1004,7 +1004,7 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
         ++jumpCancels_;
         if (!webbed && in.runJump && finite(across)) {
             runJumpVelocity_ =
-                limited(Vec3{across.x, 0, across.z}, speedLimit()) + Vec3{0, config_.leapUp, 0};
+                limited(Vec3{across.x, 0, across.z}, speedLimit()) + Vec3{0, config_.runJumpUp, 0};
             runJump_ = runJumpSeconds;
         }
         if (!webbed)
