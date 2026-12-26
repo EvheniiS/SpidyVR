@@ -183,6 +183,15 @@ struct SwingConfig {
     // limit ("throw me too much", "the wind is too strong", "i want the near
     // misses"). 0: none.
     float groundClearance = 0, groundTurn = 15;
+    // The fork's web pull, with BETTER CLIMBING on (allowBetterClimbing), in
+    // place of its stroke where it winds in more: on a web both hands hold, the hand that took hold of
+    // the other's web (Web::taken), drawn down the web, winds it in as the
+    // trigger's winch does: at haulGain times the hand's speed along the web
+    // past haulDeadzone (m/s), no faster than reelSpeed, and haulLength m of
+    // web at most per pull (the hand moving back up the web starts the next).
+    // It comes on top of the hand's own pull on its rope. false: upstream's.
+    bool twoHandPull = false;
+    float haulGain = 3, haulDeadzone = .5f, haulLength = 1.5f;
     // Arcade webs (the VR settings' WEB STYLE: ARCADE): a web goes through
     // thin things - lamp posts, signs, railings, a roof's parapet - and
     // through whatever is not fixed (cars, props), both as it is shot and as
@@ -864,6 +873,9 @@ class Swing {
         // The slack this hand made reaching toward its web's end, which a
         // taut web keeps (SwingConfig::taut).
         float slack{};
+        // The web pull (SwingConfig::twoHandPull), as the hand that took hold: how
+        // fast it winds the web in now, and how much web this pull has taken.
+        float haul{}, hauled{};
         // Its web's line goes through a thin or loose thing now (arcade webs).
         bool passing{};
     };

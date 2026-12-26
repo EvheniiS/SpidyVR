@@ -2474,6 +2474,68 @@ int main() {
         check(std::min(swing.webs()[0].length, swing.webs()[1].length) < retained - .15f,
               "another hand-over-hand stroke made no progress");
     });
+    test("web pull: with better climbing, the hand that took hold of the web, drawn down it, winds it in", [physical] {
+        // The left hand shot the web; the right took hold of it 0.3 m above. Web taken in by a draw of `hand`.
+        struct Out { float taken{}, risen{}; };
+        const auto run = [&](bool pull, bool climb, int hand, int steps, float each, bool again = false,
+                             int elastic = 0, float gravity = 0) {
+            auto c = physical(); c.twoHandPull = pull; c.reelSpeed = 16; c.gravity = gravity;
+            TestWorld w; Swing s(c); s.allowBetterClimbing(climb); s.elasticWeb(elastic);
+            auto in = aimed(); in.hands[0].trigger = 0;
+            in.hands[1] = {in.hands[0].aim, {0, .3f, 0}, true, 0, 0};
+            Body body{{}, {}, false};
+            auto intent = s.predictNativeStep(1.f / 90, in, w, body);
+            const auto step = [&] {
+                body = {intent.target, intent.velocity, false};
+                intent = s.predictNativeStep(1.f / 90, in, w, body);
+                check(intent.valid, "web pull prediction failed");
+            };
+            step(); in.hands[1].grip = 1; step();
+            check(s.shared() && s.webs()[1].taken && !s.webs()[0].taken, "the right hand did not take the web");
+            const auto rope = [&] { return std::min(s.webs()[0].length, s.webs()[1].length); };
+            const auto draw = [&](float by) {
+                for (int i = 0; i < steps; ++i) {
+                    in.hands[hand].gripRelativeToHead.y -= by;
+                    if (gravity == 0) intent.velocity = {};
+                    step();
+                }
+            };
+            float from = rope();
+            const float start = body.position.y;
+            draw(each);
+            if (again) { draw(-each); from = rope(); draw(each); }
+            const float taken = from - rope();
+            float top = intent.target.y;
+            if (gravity > 0) // let go: how high the pull throws the body
+                for (int i = 0; i < 120; ++i) {
+                    in.hands[0].grip = in.hands[1].grip = 0;
+                    step();
+                    top = std::max(top, intent.target.y);
+                }
+            return Out{taken, top - start};
+        };
+        // 0.3 m at 1.8 m/s: (1.8 - 0.5) x 3 = 3.9 m/s of web for 1/6 s, where the stroke alone takes 0.3 m.
+        const auto stroke = run(false, true, 1, 15, .02f), hauled = run(true, true, 1, 15, .02f);
+        near(hauled.taken, .65f, .1f);
+        check(hauled.taken > stroke.taken + .25f && hauled.risen > stroke.risen + .25f,
+              "the pull took in no more than the stroke");
+        // Better climbing off: no pull.
+        near(run(true, false, 1, 15, .02f).taken, run(false, false, 1, 15, .02f).taken, .001f);
+        // Back up the web and down again: the next pull.
+        check(run(true, true, 1, 15, .02f, true).taken > .5f, "no second pull");
+        // A slow draw is the hand-over-hand stroke, as upstream has it.
+        near(run(true, true, 1, 30, .004f).taken, run(false, true, 1, 30, .004f).taken, .001f);
+        // The hand that shot the web pulls as upstream's does.
+        near(run(true, true, 0, 15, .02f).taken, run(false, true, 0, 15, .02f).taken, .001f);
+        // On hard and stretching webs, at 150% weight, it lifts higher than the stroke.
+        for (int elastic : {0, 1, 2, 3}) {
+            const auto was = run(false, true, 1, 15, .025f, false, elastic, 14.7f);
+            const auto now = run(true, true, 1, 15, .025f, false, elastic, 14.7f);
+            check(now.risen > was.risen + .2f, "the pull lifts no higher on this web");
+        }
+        auto bad = physical(); bad.haulGain = -1;
+        try { Swing wrong(bad); check(false, "a negative pull gain accepted"); } catch (const std::invalid_argument&) {}
+    });
     test("better climbing ignores repeated poses and tracking gaps, and can be switched off", [physical] {
         TestWorld world;
         Swing swing(physical()); swing.allowBetterClimbing(true);

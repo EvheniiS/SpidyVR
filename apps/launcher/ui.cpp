@@ -2011,7 +2011,9 @@ void App::options(ImVec2 origin, ImVec2 size) {
                S(150), [&] { tabCombo("##slingshotspeed", Item::slingshotSpeed); });
     });
     group(2, 1, "Hand gestures", [&] {
-        settingOption(Item::betterClimbing, "Better climbing", "Take one web in both hands, then pull hand over hand to keep climbing it.",
+        settingOption(Item::betterClimbing, "Better climbing + web pull",
+               "Take your web with the other hand too and pull it down: it hauls you up the web, faster the faster "
+               "you pull. Slow pulls climb hand over hand.",
                S(42), [&] { tabToggle("##betterclimbing", Item::betterClimbing); });
         settingOption(Item::singleHandYankStrength, "Single hand yank strength",
                "How much speed a fast one-hand web yank adds. 100% as before; two-hand zips are unchanged.",

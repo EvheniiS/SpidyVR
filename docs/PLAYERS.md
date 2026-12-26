@@ -869,7 +869,10 @@ VR settings
                    BETTER CLIMBING (off until you switch it on): take a
                    web in both hands and pull hand over hand to climb
                    it, an open-air web too; standing, a pull down it
-                   takes you off the ground, no jump needed. SINGLE HAND
+                   takes you off the ground, no jump needed. In this
+                   fork a quick pull of the hand that took hold hauls you
+                   up the web as the reel does, faster the faster you
+                   pull, 1.5 m of web at most a pull. SINGLE HAND
                    YANK STRENGTH (100% unless you pick another): how much
                    speed a fast one-hand web yank adds, from 50 to 300%
                    of what it adds now; two-hand zips are unchanged. TWO
