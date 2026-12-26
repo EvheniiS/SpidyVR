@@ -13861,6 +13861,33 @@ int main() {
         check(odd.handing(),"a frame length of no number ended it early");
         check(!hold(odd,WallHandover::window,true,true,false),"the walls never came back");
     });
+    test("grip strength: an Index grip shoots at a lighter squeeze, other controllers as before", [] {
+        for (const auto kind : {ControllerKind::none, ControllerKind::other, ControllerKind::touch,
+                                ControllerKind::index, ControllerKind::frame})
+            for (const float force : {0.f, .2f, .35f, .65f, 1.f}) {
+                check(gripSqueeze(kind, force, defaultGripStrength) == force, "the default changed a grip");
+                if (kind != ControllerKind::index)
+                    check(gripSqueeze(kind, force, 40) == force, "another controller's grip changed");
+            }
+        const auto index = [](float force) { return gripSqueeze(ControllerKind::index, force, 40); };
+        check(index(1) == 1 && index(.9f) == 1 && index(0) == 0, "the scaled grip left 0 to 1");
+        check(!validGripStrength(19) && validGripStrength(20) && validGripStrength(65) && !validGripStrength(66),
+              "the grip strength's range");
+        // The swing's own limits: a web at .41 of the force, not at .39; held at .22, let go at .21.
+        TestWorld w; Swing s;
+        auto in = aimed(); in.hands[0].trigger = 0;
+        const Body body{{}, {}, false};
+        const auto squeeze = [&](float force) {
+            in.hands[0].grip = index(force);
+            check(s.predictNativeStep(1.f / 90, in, w, body).valid, "grip prediction failed");
+            return s.webs()[0].attached;
+        };
+        squeeze(0);
+        check(!squeeze(.39f), "a web at 39% force");
+        check(squeeze(.41f), "no web at 41% force");
+        check(squeeze(.22f), "the web let go at 22% force");
+        check(!squeeze(.21f), "the web held on at 21% force");
+    });
     test("controller layouts: Touch and Index as they were, the Steam Frame's buttons each their own", [] {
         using Paths=std::vector<std::pair<ControllerInput,std::string>>;
         const auto of=[](ControllerKind kind) {

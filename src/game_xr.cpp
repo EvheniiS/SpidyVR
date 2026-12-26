@@ -6525,6 +6525,16 @@ DWORD WINAPI run(void*) {
     return error;
 }
 } // namespace
+// How hard an Index grip is squeezed to shoot a web (gripSqueeze): percent,
+// 20-65. Set before SpidyXrStart; a call of its own, so that XrConfig stays
+// upstream's.
+extern "C" __declspec(dllexport) DWORD WINAPI SpidyGripStrength(void* percent) {
+    const auto value = reinterpret_cast<uintptr_t>(percent);
+    if (value > defaultGripStrength || !validGripStrength(static_cast<int64_t>(value)))
+        return 4402;
+    XrRuntime::gripStrength = static_cast<uint32_t>(value);
+    return 0;
+}
 extern "C" __declspec(dllexport) DWORD WINAPI SpidyXrStart(void* input) {
     std::lock_guard life(lifecycle);
     if (worker)

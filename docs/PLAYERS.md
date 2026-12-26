@@ -163,6 +163,8 @@ trigger instead, set WEB BUTTON to TRIGGER (Settings > VR WEBS, or "Web
 button" in the launcher's options): the trigger then shoots and holds a
 web, and the grip reels in and shoots web balls. Fists, the T-pose
 calibration and the game's menus keep the buttons as they are.
+Valve Index controllers: if you must squeeze too hard to shoot a web,
+lower "Grip strength (Index)" in the launcher's options (this fork).
 
 Swinging
   Aiming ................ webs leave the web shooter on your wrist and go

@@ -2291,6 +2291,9 @@ def main():
                    help="How far away the far buildings draw their full models (lit windows, the rooms behind them) "
                         "in percent of the game's own distance, 145 m (50-400; default 200, 150 before November 1). "
                         "More costs a little frame rate, video memory and room in the scene's slot pool")
+    p.add_argument('--grip-strength', type=int, default=65,
+                   help='How hard the grip of a Valve Index controller is squeezed to shoot a web, percent of its '
+                        'full force (20-65; default 65). Other controllers are not changed')
     p.add_argument('--no-eye-pacing', action='store_true',
                    help='The game draws eye pairs as fast as it can, as builds before November 1 did; without it '
                         'it draws one pair a headset frame, each begun at the same point of the frame (no pairs '
@@ -2416,6 +2419,8 @@ def main():
         p.error('Use an upscale of %d..%d%%' % UPSCALES)
     if not 50 <= a.building_reach <= 400:
         p.error('Use a building reach of 50..400% of the game\'s distance')
+    if not 20 <= a.grip_strength <= 65:
+        p.error('Use a grip strength of 20..65%')
     if not MONITOR_RATES[0] <= a.monitor_rate <= MONITOR_RATES[1]:
         p.error('Use a monitor rate of %d..%d a second (0: every frame)' % MONITOR_RATES)
     if not 0 <= a.snap_turn <= 90 or not 0 <= a.smooth_turn <= 360 or not 0 <= a.haptics <= 100:
@@ -2600,7 +2605,7 @@ def session(a, startup):
                                            'SpidyGpuData', 'SpidyXrTimingData', 'SpidyAppearanceData',
                                            'SpidyStereoFrames', 'SpidyXrSnapshot', 'SpidyStereoData',
                                            'SpidyBodyData', 'SpidySlowMotionData', 'SpidyHudData',
-                                           'SpidySteamData', 'SpidyPromptData', 'SpidyDiagData', 'SpidyImpostorReach',
+                                           'SpidySteamData', 'SpidyPromptData', 'SpidyDiagData', 'SpidyImpostorReach', 'SpidyGripStrength',
                                            'SpidyHapticsData', 'SpidyStreamData', 'SpidyPaceData',
                                            'SpidyEyePacing', 'SpidyBlurData',
                                            'SpidyReprojectData', 'SpidyHudCapture', 'SpidyLineRopeData'))
@@ -2633,6 +2638,10 @@ def session(a, startup):
                                                  a.flip_speed, a.upscale, a.monitor_rate, a.screen_depth,
                                                  a.body_haptics)
         startup.stage = 'starting VR'
+        if call_remote(process, xr['SpidyGripStrength'], a.grip_strength):
+            print(f'WARNING: the grip strength {a.grip_strength}% was refused; it stays 65%.', flush=True)
+        elif a.grip_strength != 65:
+            print(f'Grip strength (Index controllers): a web at {a.grip_strength}% of the full force.', flush=True)
         code = call_with_payload(process, xr['SpidyXrStart'], config)
         if code:
             raise GameNeedsRestart(VR_RAN) if code == 1000 else RuntimeError(f'Game XR start: {code}')

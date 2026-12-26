@@ -4,6 +4,7 @@
 #include "tracking.hpp"
 #include "xr_timing.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <functional>
 #include <openxr/openxr.h>
@@ -12,6 +13,8 @@
 namespace spidy {
 class XrRuntime {
   public:
+    // GRIP STRENGTH (gripSqueeze), percent; SpidyGripStrength sets it.
+    static inline std::atomic<uint32_t> gripStrength{defaultGripStrength};
     ~XrRuntime();
     void initialize(D3D12Renderer& renderer, bool probeOnly = false);
     // The game adapter supplies its actual device and direct queue. The runtime

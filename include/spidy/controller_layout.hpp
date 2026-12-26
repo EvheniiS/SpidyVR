@@ -162,4 +162,19 @@ inline constexpr ControllerLayout all[] = {
 constexpr std::span<const ControllerLayout> controllerLayouts() {
     return controller_layout::all;
 }
+// The fork's GRIP STRENGTH: how hard an Index controller's grip is squeezed
+// to shoot a web, percent of its full force. Every limit on a grip counts on
+// upstream's 65 (press .65, let go .35, ...), so the force is scaled once
+// where it is read, and they all move together. Only the Index has a force
+// there (squeeze/force); the others' squeeze is how far the grip is pulled.
+inline constexpr uint32_t minimumGripStrength = 20, defaultGripStrength = 65;
+constexpr bool validGripStrength(int64_t percent) {
+    return percent >= minimumGripStrength && percent <= defaultGripStrength;
+}
+constexpr float gripSqueeze(ControllerKind kind, float force, uint32_t percent) {
+    if (kind != ControllerKind::index || percent == defaultGripStrength || !validGripStrength(percent))
+        return force;
+    const float scaled = force * static_cast<float>(defaultGripStrength) / static_cast<float>(percent);
+    return scaled < 0 ? 0.f : scaled > 1 ? 1.f : scaled;
+}
 } // namespace spidy

@@ -624,7 +624,7 @@ XrFrame XrRuntime::input(XrTime time) {
         hand.trigger = f.isActive ? f.currentState : 0;
         get.action = squeeze_;
         xr(xrGetActionStateFloat(session_, &get, &f), "Squeeze");
-        hand.squeeze = f.isActive ? f.currentState : 0;
+        hand.squeeze = f.isActive ? gripSqueeze(controllers_[i], f.currentState, gripStrength) : 0;
         XrActionStateVector2f v{XR_TYPE_ACTION_STATE_VECTOR2F};
         get.action = stick_;
         xr(xrGetActionStateVector2f(session_, &get, &v), "Thumbstick");

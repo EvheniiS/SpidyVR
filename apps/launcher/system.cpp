@@ -570,6 +570,8 @@ Settings loadSettings() {
         else if (key == "swing_speed") o.swingSpeed = std::clamp(number(), 10, 65);
         else if (key == "snap_turn") o.snapTurn = std::clamp(number(), 0, 90);
         else if (key == "smooth_turn") o.smoothTurn = std::clamp(number(), 0, 360);
+        else if (key == "grip_strength")
+            o.gripStrength = spidy::validGripStrength(number()) ? number() : static_cast<int>(spidy::defaultGripStrength);
         else if (key == "haptics") o.haptics = std::clamp(number(), 0, 100);
         else if (key == "body_haptics") o.bodyHaptics = std::clamp(number(), 0, 100);
         else if (key == "screen_size") o.screenSize = std::clamp(number(), 0, 2);
@@ -632,7 +634,7 @@ void saveSettings(const Settings& settings) {
          << "\nmonitor_rate=" << o.monitorRate
          << "\nswing_speed=" << o.swingSpeed << "\ngravity_percent=" << o.weight << "\nsnap_turn=" << o.snapTurn
          << "\nsmooth_turn=" << o.smoothTurn
-         << "\nhaptics=" << o.haptics << "\nbody_haptics=" << o.bodyHaptics << "\nscreen_size=" << o.screenSize
+         << "\ngrip_strength=" << o.gripStrength << "\nhaptics=" << o.haptics << "\nbody_haptics=" << o.bodyHaptics << "\nscreen_size=" << o.screenSize
          << "\nscreen_depth=" << o.screenDepth
          << "\nhud=" << o.hud
          << "\nflip_speed=" << o.flipSpeed << "\neye_height_mm=" << o.eyeHeightMm

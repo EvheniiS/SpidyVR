@@ -11,8 +11,20 @@ exactly upstream's. Newest first.
 
 | Change | Default | Tried in the headset |
 |---|---|---|
+| Grip strength for Index controllers (launcher) | 65%, as upstream | not tested |
 | Web pull: the hand that takes your web hauls you up it | with BETTER CLIMBING | not on 0.8.8 (on 0.4.1: "really liked") |
 | Charged leap twice as high | always on | not on 0.8.8 |
+
+**Grip strength (Index).** On Valve Index controllers the grip is a force
+(`squeeze/force`), and a web took 65% of the full one. "Grip strength
+(Index)" in the launcher's options (`grip_strength` in launcher.ini,
+`--grip-strength`, 20 to 65) says how much it takes. The force is scaled once
+where it is read (`gripSqueeze`, `XrRuntime::input`), so every other limit moves
+with it: at 40% a web shoots at 40% and lets go at 21.5%, and walls, fists,
+the shoulder buttons and the phone get lighter too. Other controllers are
+never changed. Set by a call of its own (`SpidyGripStrength`), so upstream's
+`XrConfig` keeps its version and size. Launcher only: no row in the headset,
+and not in profiles.
 
 **Web pull.** The old fork's two-hand pull (`b79cc46`), now what BETTER
 CLIMBING does here: no row, key or protocol of its own, so upstream's
