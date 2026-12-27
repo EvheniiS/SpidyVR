@@ -3044,6 +3044,49 @@ int main() {
         auto bad=physical();bad.strandReach=2;
         try{Swing wide(bad);check(false,"a strand reach of 2 m accepted");}catch(const std::invalid_argument&){}
     });
+    test("one web in both hands: the hand that takes it bears, the web below it loose, on stretching webs too", [physical] {
+        // The first hand's web is drawn from the second's: how the piece between them is drawn.
+        near(native_webs::heldSlack(19.4f,19.1f,.3f),.12f,1e-6f);
+        near(native_webs::heldSlack(19.7f,19.1f,.3f),.3f,1e-5f);
+        near(native_webs::heldSlack(28,19,.3f),.6f,1e-6f);
+        for(int first:{0,1})for(int elastic:{0,1,2,3})for(int trigger:{-1,0,1})for(bool draws:{false,true}){
+            auto c=physical();c.gravity=14.7f;c.twoHandPull=true;c.maxSpeed=40;
+            const int second=1-first;
+            TestWorld w;w.anchor={0,60,0};Swing s(c);s.allowBetterClimbing(true);s.elasticWeb(elastic);
+            Input in;
+            in.hands[first]=aimed().hands[0];in.hands[first].trigger=0;
+            in.hands[second]={in.hands[first].aim,{0,.3f,0},true,0,0};
+            Body body{{0,0,0},{},false};
+            auto intent=s.predictNativeStep(1.f/90,in,w,body);
+            const auto step=[&]{
+                body={intent.target,intent.velocity,false};intent=s.predictNativeStep(1.f/90,in,w,body);
+                check(intent.valid,"two hands on a web: prediction failed");
+            };
+            for(int i=0;i<200;++i)step();
+            const float hung=intent.target.y;
+            in.hands[second].grip=1;
+            const auto loose=[&]{
+                check(s.shared()&&s.bears(second)&&!s.bears(first),"the hand that took the web does not bear");
+                const float apart=std::abs(in.hands[0].gripRelativeToHead.y-in.hands[1].gripRelativeToHead.y);
+                check(s.webs()[first].length>=s.webs()[second].length+apart-1e-3f,"the web below it is not loose");
+            };
+            step();loose();
+            if(trigger<0&&!draws){
+                // Taking hold of it changes nothing for the body, nor does letting go of it.
+                for(int i=0;i<90;++i){step();loose();near(intent.target.y,hung,.05f);}
+                in.hands[second].grip=0;
+                for(int i=0;i<90;++i){step();near(intent.target.y,hung,.05f);}
+                check(s.webs()[first].attached&&s.bears(first),"the first hand lost its web");
+                continue;
+            }
+            if(trigger>=0)in.hands[trigger].trigger=1;
+            for(int i=0;i<30;++i){
+                if(draws)in.hands[second].gripRelativeToHead.y-=.02f; // past the first hand
+                step();loose();
+            }
+            check(intent.target.y>hung+.3f,"neither the trigger nor the pull lifted the body");
+        }
+    });
     test("one web in both hands: the bearing hand lets go and the other has the web where it is", [physical] {
         // Hanging, with weight. The right hand holds the web 0.3 m above the left, which shot it.
         const auto hanging=[&](float lowerMoves){

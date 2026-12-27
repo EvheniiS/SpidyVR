@@ -713,8 +713,8 @@ class Swing {
     // reaches onto the strand and grips in one sample takes hold of it
     // instead of shooting another web (pull request #44).
     bool onStrand(int hand, const Input& in) const;
-    // Hand `hand`'s web holds the body when taut: any web but the longer
-    // rope of two hands on one web.
+    // Hand `hand`'s web holds the body when taut: any web but that of the
+    // lower of two hands on one web, which holds the loose part (upper_).
     bool bears(int hand) const;
     // With open-air anchors off, a shot that meets nothing straight ahead
     // takes the best real surface within 8 degrees of its aim (shot()).
@@ -989,5 +989,14 @@ class Swing {
     float stepSeconds_{};
     // Webs shot so far (Web::strand).
     std::uint32_t strands_{};
+    // One web in both hands: the hand nearer its end, the last that took hold
+    // of it. It bears the body until it lets go; from it to the other hand
+    // the web is loose, that hand's rope as much longer as the hands are
+    // apart, at least (loosen()).
+    int upper_{};
+    void loosen();
+    // How much shorter hand `i`'s elastic web is than the way it spans: its
+    // load. 0 for a web that does not stretch, or a slack one.
+    float stretched(int i) const;
 };
 } // namespace spidy

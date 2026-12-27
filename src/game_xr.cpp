@@ -3855,10 +3855,9 @@ DWORD WINAPI run(void*) {
                                     const Vec3 wrist = webShooter(motion.grips[lower], lower).position;
                                     webs.held.rope = static_cast<uint32_t>(slot) + 1;
                                     webs.held.wrist = wrist;
-                                    webs.held.slack =
-                                        std::max(swingState.webs[lower].length - swingState.webs[upper].length -
-                                                     length(webs.hands[slot].wrist - wrist),
-                                                 0.f);
+                                    webs.held.slack = native_webs::heldSlack(
+                                        swingState.webs[lower].length, swingState.webs[upper].length,
+                                        length(webs.hands[slot].wrist - wrist));
                                 }
                             }
                             native_webs::submit(webs, 200, bent);
@@ -5959,10 +5958,9 @@ DWORD WINAPI run(void*) {
                                 other.position += travel;
                                 line.start = start;
                                 line.end = webShooter(other, static_cast<unsigned>(upper)).position;
-                                line.slack = std::max(
-                                    web.length - saved->webs[static_cast<size_t>(upper)].length -
-                                        length(line.end - line.start),
-                                    0.f);
+                                line.slack = native_webs::heldSlack(
+                                    web.length, saved->webs[static_cast<size_t>(upper)].length,
+                                    length(line.end - line.start));
                                 line.extended = 1;
                                 line.splat = false;
                             };

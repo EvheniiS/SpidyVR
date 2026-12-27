@@ -11,11 +11,24 @@ exactly upstream's. Newest first.
 
 | Change | Default | Tried in the headset |
 |---|---|---|
-| The game stays in front: a program that takes its place loses it again | always on | not tested |
-| Web pull on top of the trigger's reel | with BETTER CLIMBING | not tested |
+| The hand that takes your web holds it, the web below it hangs loose | always on | not tested |
+| The game stays in front: a program that takes its place loses it again | always on | no program took it in the first session |
+| Web pull on top of the trigger's reel | with BETTER CLIMBING | yes: "working" |
 | Grip strength for Index controllers (launcher) | 65%, as upstream | yes, 40%: "much better" |
 | Web pull: the hand that takes your web hauls you up it | with BETTER CLIMBING | yes: subtle alone, liked with the trigger |
 | Charged leap twice as high | always on | not on 0.8.8 |
+
+**The loose part of a web in both hands.** The hand that took hold of the
+other's web got the loose part in 29 of 49 holds (session of December 27,
+22:29), and the web ran from it down to the first hand and up again. The hand
+with the shorter rope counted as the upper one, and a stretched web (ELASTIC
+WEB) is shorter than the way it spans, where the second hand's was taken at
+that way. A trigger on the first hand could change the two over as well. Now
+the last hand to take the web bears the body until it lets go
+(`Swing::upper_`), it takes the web with its stretch, so taking hold or
+letting go neither drops nor lifts the body, either trigger winds in the part
+above it, and the part between the hands is always drawn loose, 0.12 to 0.6 m
+longer than the hands are apart (`native_webs::heldSlack`).
 
 **The game stays in front.** Behind another window the game pauses, and only
 Alt+Tab at the desk brought it back (four times in the session of December 26,
