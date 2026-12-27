@@ -228,6 +228,7 @@ class KeepFront:
         self.tapped=-1e9     # when bring() last tapped Alt, which is no key of the player's
         self.count=0         # tries since the game last stayed in front
         self.warned=False
+        self.thief=None      # the program the game was last put back in front of
         self.events=deque(maxlen=100)
 
     def update(self,now):
@@ -245,7 +246,12 @@ class KeepFront:
         if now<self.lost['next'] or not front: return None
         event=self.lost.get('event')
         if event is None:
-            event=self.lost['event']=dict(seconds=round(self.lost['at'],1),to=self.name(front),
+            name=self.name(front)
+            # The program that just took the place, back within ten seconds, is not the player's doing, whatever
+            # input there was (Claude's app, December 27: the game sat paused for 7 s). Twice at most, so that a
+            # player who does want its window gets it.
+            if name==self.thief and self.lost['at']-self.since<10 and self.count<3: self.lost['mine']=False
+            event=self.lost['event']=dict(seconds=round(self.lost['at'],1),to=name,
                                           player=self.lost['mine'],back=False)
             self.events.append(event)
         if self.lost['mine']:
@@ -257,6 +263,7 @@ class KeepFront:
             self.tapped=now
             if not self.bring(): return None
             event['back']=True
+            self.thief=event['to']
             self.since,self.lost=now,None
             return f"{event['to']} took the game's place in front, which pauses it: the game is in front again."
         self.was_front=False

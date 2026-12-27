@@ -1439,6 +1439,24 @@ class ProtocolTests(unittest.TestCase):
         keep, brought, lines = run([front]*5+[idle]*5+[front]*5+[(7, .7)]*5+[front]*5, True)
         self.assertEqual(len(brought), 2)
 
+    def test_a_program_that_takes_the_front_again_at_once_is_not_the_player(self):
+        from vr_launcher import KeepFront
+        def run(looks):
+            brought = []
+            keep = KeepFront(1, look=lambda: looks[i], bring=lambda: brought.append(i) or True,
+                             name=lambda pid: f'app{pid}.exe')
+            for i in range(len(looks)):
+                keep.update(i*.1)
+            return len(brought), [e['player'] for e in keep.events]
+        front, idle, touched = (1, 60.0), (7, 60.0), (7, .1)
+        # Stolen, put back, stolen again 2 s later with input about: put back too.
+        self.assertEqual(run([front]*5+[idle]*5+[front]*20+[touched]*5+[front]*5), (2, [False, False]))
+        # Another program then, or the same one later: the player's.
+        self.assertEqual(run([front]*5+[idle]*5+[front]*20+[(8, .1)]*20), (1, [False, True]))
+        self.assertEqual(run([front]*5+[idle]*5+[front]*120+[touched]*20), (1, [False, True]))
+        # A player who goes on asking for it gets its window.
+        self.assertEqual(run([front]*5+[idle]*5+([front]*20+[touched]*5)*3), (3, [False, False, False, True]))
+
     def test_a_session_that_ends_before_vr_writes_why_with_the_game_log(self):
         import json
         from run_game_vr import Startup

@@ -11,8 +11,8 @@ exactly upstream's. Newest first.
 
 | Change | Default | Tried in the headset |
 |---|---|---|
-| The hand that takes your web holds it, the web below it hangs loose | always on | not tested |
-| The game stays in front: a program that takes its place loses it again | always on | no program took it in the first session |
+| The hand that takes your web holds it, the web below it hangs loose | always on | yes: "works much better" |
+| The game stays in front: a program that takes its place loses it again | always on | yes: "stays in focus for the most part" |
 | Web pull on top of the trigger's reel | with BETTER CLIMBING | yes: "working" |
 | Grip strength for Index controllers (launcher) | 65%, as upstream | yes, 40%: "much better" |
 | Web pull: the hand that takes your web hauls you up it | with BETTER CLIMBING | yes: subtle alone, liked with the trigger |
@@ -35,7 +35,8 @@ Alt+Tab at the desk brought it back (four times in the session of December 26,
 23:03). Now the session watches which window is in front and puts the game
 back 0.3 s after another program takes its place (`KeepFront` in
 `tools/vr_launcher.py`). A window that came within 2 s of a key or the mouse
-is the player's and stays, until they go back to the game. A program that
+is the player's and stays, until they go back to the game; one the game was
+put back in front of less than 10 s before is not, twice at most. A program that
 keeps taking the place gets it after five tries, with a warning. The session
 says which program it was, and the report lists each one (`front_lost`).
 
