@@ -200,6 +200,10 @@ int main() {
                                                  L"150"};
         check(args == settings, "the VR settings, the screen size capped at large");
         options = {};
+        options.gripStrength = 40;
+        args = sessionArguments(options, L"r.json", L"", L"");
+        check(args.size() == 9 && args[7] == L"--grip-strength" && args[8] == L"40", "the grip strength");
+        options = {};
         options.renderScale = 10;
         args = sessionArguments(options, L"r.json", L"", L"");
         check(args.size() == 9 && args[7] == L"--render-scale" && args[8] == L"50", "the render scale at least 50%");

@@ -3,6 +3,7 @@
 // from the Python tools, command lines, and log lines. No Windows calls, so the
 // checks in tests/launcher_tests.cpp run anywhere.
 #include "body_calibration.hpp"
+#include "controller_layout.hpp"
 #include "eye_resolution.hpp"
 #include "monitor_rate.hpp"
 #include <algorithm>
@@ -498,6 +499,7 @@ struct SessionOptions {
     bool airWebs = true;    // a web that meets nothing within reach holds in open air there
     int snapTurn = 30;  // degrees per flick of the right stick; 0: no snap turning
     int haptics = 100;  // controller vibration, percent
+    int gripStrength = defaultGripStrength; // force that shoots a web on an Index grip, percent (gripSqueeze)
     int bodyHaptics = 100; // a bHaptics vest, sleeves and visor (body_haptics.hpp), percent; 0 off
     int screenSize = 1; // the game screen in the headset: 0 small, 1 medium, 2 large
     int screenDepth = 2; // the depth cutscenes have on that screen: 0 off (flat), 1 low, 2 medium, 3 high
@@ -600,8 +602,8 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
     }
     if (!options.firstSetup)
         args.emplace_back(L"--no-first-setup");
-    // The game's Settings offer these too (SPIDY VR), all but the render scale, the upscaling and the
-    // monitor's rate; the defaults go unsaid.
+    // The game's Settings offer these too (SPIDY VR), all but the render scale, the upscaling, the
+    // grip strength and the monitor's rate; the defaults go unsaid.
     const std::pair<int, std::pair<const wchar_t*, int>> settings[] = {
         {std::clamp(options.renderScale, static_cast<int>(minimumRenderScale), static_cast<int>(maximumRenderScale)),
          {L"--render-scale", 100}},
@@ -616,6 +618,8 @@ inline std::vector<std::wstring> sessionArguments(const SessionOptions& options,
         {std::clamp(options.weight, 40, 300), {L"--weight", 100}},
         {std::clamp(options.hud, 0, 3), {L"--hud", 2}},
         {std::clamp(options.flipSpeed, 90, 480), {L"--flip-speed", 180}},
+        {std::clamp(options.gripStrength, static_cast<int>(minimumGripStrength), static_cast<int>(defaultGripStrength)),
+         {L"--grip-strength", static_cast<int>(defaultGripStrength)}},
         {std::clamp(options.monitorRate, 0, static_cast<int>(maximumMonitorRate)),
          {L"--monitor-rate", static_cast<int>(defaultMonitorRate)}}};
     for (const auto& [value, flag] : settings)

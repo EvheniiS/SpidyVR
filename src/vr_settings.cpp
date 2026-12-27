@@ -507,7 +507,7 @@ const std::array<Row, 99>& rows() {
          "A full draw's launch: under the swing speed limit, or at its own speed.", slingshotSpeedChoices},
         {Item::betterClimbing,
          "BETTER CLIMBING",
-         "Take one web in both hands, then pull hand over hand to keep climbing it.",
+         "Take your web with the other hand too and pull it: it hauls you up the web.",
          {}},
         {Item::singleHandYankStrength, "SINGLE HAND YANK STRENGTH",
          "How much speed a fast one-hand yank adds. 100% as before; two-hand zips stay.",

@@ -43,9 +43,12 @@ struct SwingConfig {
     float yankSpeed = 1.3f, yankDistance = .14f, yankWindow = .25f, zipMultiplier = 3.5f, maxZipImpulse = 12;
     float jumpSpeed = 6, pointLaunchWindow = .25f, zipLandingWindow = 1.2f;
     // A charged leap from the ground (Input::leap): up at leapUp for the
-    // least charge and leapUpFull for a full one (4 and 11.5 m high at real
-    // gravity), and along the stick at up to leapForward.
-    float leapUp = 9, leapUpFull = 15, leapForward = 12;
+    // least charge and leapUpFull for a full one (8 and 23 m high at real
+    // gravity), and along the stick at up to leapForward. The fork's: twice
+    // upstream's height (4 and 11.5 m), so sqrt(2) times its 9 and 15 m/s.
+    float leapUp = 9 * 1.41421356f, leapUpFull = 15 * 1.41421356f, leapForward = 12;
+    // SPIDY RUN JUMP's plain jump off a run: upstream's leapUp, not raised.
+    float runJumpUp = 9;
     float fixedStep = 1.0f / 120.0f;
     // A held web lets go only when something stays between the body and the
     // anchor this long. Hits this close to the anchor (or a tenth of the rope,
@@ -180,6 +183,15 @@ struct SwingConfig {
     // limit ("throw me too much", "the wind is too strong", "i want the near
     // misses"). 0: none.
     float groundClearance = 0, groundTurn = 15;
+    // The fork's web pull, with BETTER CLIMBING on (allowBetterClimbing), in
+    // place of its stroke where it winds in more: on a web both hands hold, the hand that took hold of
+    // the other's web (Web::taken), drawn down the web, winds it in as the
+    // trigger's winch does: at haulGain times the hand's speed along the web
+    // past haulDeadzone (m/s), no faster than reelSpeed, and haulLength m of
+    // web at most per pull (the hand moving back up the web starts the next).
+    // It comes on top of the hand's own pull on its rope. false: upstream's.
+    bool twoHandPull = false;
+    float haulGain = 3, haulDeadzone = .5f, haulLength = 1.5f;
     // Arcade webs (the VR settings' WEB STYLE: ARCADE): a web goes through
     // thin things - lamp posts, signs, railings, a roof's parapet - and
     // through whatever is not fixed (cars, props), both as it is shot and as
@@ -701,8 +713,8 @@ class Swing {
     // reaches onto the strand and grips in one sample takes hold of it
     // instead of shooting another web (pull request #44).
     bool onStrand(int hand, const Input& in) const;
-    // Hand `hand`'s web holds the body when taut: any web but the longer
-    // rope of two hands on one web.
+    // Hand `hand`'s web holds the body when taut: any web but that of the
+    // lower of two hands on one web, which holds the loose part (upper_).
     bool bears(int hand) const;
     // With open-air anchors off, a shot that meets nothing straight ahead
     // takes the best real surface within 8 degrees of its aim (shot()).
@@ -861,6 +873,9 @@ class Swing {
         // The slack this hand made reaching toward its web's end, which a
         // taut web keeps (SwingConfig::taut).
         float slack{};
+        // The web pull (SwingConfig::twoHandPull), as the hand that took hold: how
+        // fast it winds the web in now, and how much web this pull has taken.
+        float haul{}, hauled{};
         // Its web's line goes through a thin or loose thing now (arcade webs).
         bool passing{};
     };
@@ -974,5 +989,14 @@ class Swing {
     float stepSeconds_{};
     // Webs shot so far (Web::strand).
     std::uint32_t strands_{};
+    // One web in both hands: the hand nearer its end, the last that took hold
+    // of it. It bears the body until it lets go; from it to the other hand
+    // the web is loose, that hand's rope as much longer as the hands are
+    // apart, at least (loosen()).
+    int upper_{};
+    void loosen();
+    // How much shorter hand `i`'s elastic web is than the way it spans: its
+    // load. 0 for a web that does not stretch, or a slack one.
+    float stretched(int i) const;
 };
 } // namespace spidy

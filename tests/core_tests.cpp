@@ -2474,6 +2474,103 @@ int main() {
         check(std::min(swing.webs()[0].length, swing.webs()[1].length) < retained - .15f,
               "another hand-over-hand stroke made no progress");
     });
+    test("web pull: with better climbing, the hand that took hold of the web, drawn down it, winds it in", [physical] {
+        // The left hand shot the web; the right took hold of it 0.3 m above. Web taken in by a draw of `hand`.
+        struct Out { float taken{}, risen{}; };
+        const auto run = [&](bool pull, bool climb, int hand, int steps, float each, bool again = false,
+                             int elastic = 0, float gravity = 0) {
+            auto c = physical(); c.twoHandPull = pull; c.reelSpeed = 16; c.gravity = gravity;
+            TestWorld w; Swing s(c); s.allowBetterClimbing(climb); s.elasticWeb(elastic);
+            auto in = aimed(); in.hands[0].trigger = 0;
+            in.hands[1] = {in.hands[0].aim, {0, .3f, 0}, true, 0, 0};
+            Body body{{}, {}, false};
+            auto intent = s.predictNativeStep(1.f / 90, in, w, body);
+            const auto step = [&] {
+                body = {intent.target, intent.velocity, false};
+                intent = s.predictNativeStep(1.f / 90, in, w, body);
+                check(intent.valid, "web pull prediction failed");
+            };
+            step(); in.hands[1].grip = 1; step();
+            check(s.shared() && s.webs()[1].taken && !s.webs()[0].taken, "the right hand did not take the web");
+            const auto rope = [&] { return std::min(s.webs()[0].length, s.webs()[1].length); };
+            const auto draw = [&](float by) {
+                for (int i = 0; i < steps; ++i) {
+                    in.hands[hand].gripRelativeToHead.y -= by;
+                    if (gravity == 0) intent.velocity = {};
+                    step();
+                }
+            };
+            float from = rope();
+            const float start = body.position.y;
+            draw(each);
+            if (again) { draw(-each); from = rope(); draw(each); }
+            const float taken = from - rope();
+            float top = intent.target.y;
+            if (gravity > 0) // let go: how high the pull throws the body
+                for (int i = 0; i < 120; ++i) {
+                    in.hands[0].grip = in.hands[1].grip = 0;
+                    step();
+                    top = std::max(top, intent.target.y);
+                }
+            return Out{taken, top - start};
+        };
+        // 0.3 m at 1.8 m/s: (1.8 - 0.5) x 3 = 3.9 m/s of web for 1/6 s, where the stroke alone takes 0.3 m.
+        const auto stroke = run(false, true, 1, 15, .02f), hauled = run(true, true, 1, 15, .02f);
+        near(hauled.taken, .65f, .1f);
+        check(hauled.taken > stroke.taken + .25f && hauled.risen > stroke.risen + .25f,
+              "the pull took in no more than the stroke");
+        // Better climbing off: no pull.
+        near(run(true, false, 1, 15, .02f).taken, run(false, false, 1, 15, .02f).taken, .001f);
+        // Back up the web and down again: the next pull.
+        check(run(true, true, 1, 15, .02f, true).taken > .5f, "no second pull");
+        // A slow draw is the hand-over-hand stroke, as upstream has it.
+        near(run(true, true, 1, 30, .004f).taken, run(false, true, 1, 30, .004f).taken, .001f);
+        // The hand that shot the web pulls as upstream's does.
+        near(run(true, true, 0, 15, .02f).taken, run(false, true, 0, 15, .02f).taken, .001f);
+        // On hard and stretching webs, at 150% weight, it lifts higher than the stroke.
+        for (int elastic : {0, 1, 2, 3}) {
+            const auto was = run(false, true, 1, 15, .025f, false, elastic, 14.7f);
+            const auto now = run(true, true, 1, 15, .025f, false, elastic, 14.7f);
+            check(now.risen > was.risen + .2f, "the pull lifts no higher on this web");
+        }
+        // With the trigger, the pull comes on top of the reel, whichever hand's trigger it is.
+        const auto reeled = [&](bool pull, int trigger, bool draws, int elastic) {
+            auto c = physical(); c.twoHandPull = pull; c.reelSpeed = 16; c.gravity = 14.7f; c.maxSpeed = 40;
+            TestWorld w; w.anchor = {0, 40, 0};
+            Swing s(c); s.allowBetterClimbing(true); s.elasticWeb(elastic);
+            auto in = aimed(); in.hands[0].trigger = 0;
+            in.hands[1] = {in.hands[0].aim, {0, .3f, 0}, true, 0, 0};
+            Body body{{}, {}, false};
+            auto intent = s.predictNativeStep(1.f / 90, in, w, body);
+            const auto step = [&] {
+                body = {intent.target, intent.velocity, false};
+                intent = s.predictNativeStep(1.f / 90, in, w, body);
+                check(intent.valid, "web pull with the reel failed");
+            };
+            for (int i = 0; i < 90; ++i) step();
+            in.hands[1].grip = 1;
+            for (int i = 0; i < 3; ++i) step();
+            const float start = body.position.y;
+            in.hands[trigger].trigger = 1;
+            for (int i = 0; i < 18; ++i) {
+                if (draws) in.hands[1].gripRelativeToHead.y -= .025f;
+                step();
+            }
+            in.hands[0].grip = in.hands[1].grip = 0;
+            float top = start;
+            for (int i = 0; i < 250; ++i) { step(); top = std::max(top, intent.target.y); }
+            return top - start;
+        };
+        for (int elastic : {0, 3})
+            for (int trigger : {0, 1}) {
+                const float reel = reeled(true, trigger, false, elastic), both = reeled(true, trigger, true, elastic);
+                if (std::getenv("SPIDY_WEB_PULL")) std::printf("elastic %d trigger %d: reel %.2f m, with the pull %.2f m\n", elastic, trigger, reel, both);
+                near(reel, reeled(false, trigger, false, elastic), .001f);
+                check(both > reel + 2, "the pull added nothing to the reel");
+            }
+        auto bad = physical(); bad.haulGain = -1;
+        try { Swing wrong(bad); check(false, "a negative pull gain accepted"); } catch (const std::invalid_argument&) {}
+    });
     test("better climbing ignores repeated poses and tracking gaps, and can be switched off", [physical] {
         TestWorld world;
         Swing swing(physical()); swing.allowBetterClimbing(true);
@@ -2946,6 +3043,49 @@ int main() {
         check(zips==1,"the same web zipped again");
         auto bad=physical();bad.strandReach=2;
         try{Swing wide(bad);check(false,"a strand reach of 2 m accepted");}catch(const std::invalid_argument&){}
+    });
+    test("one web in both hands: the hand that takes it bears, the web below it loose, on stretching webs too", [physical] {
+        // The first hand's web is drawn from the second's: how the piece between them is drawn.
+        near(native_webs::heldSlack(19.4f,19.1f,.3f),.12f,1e-6f);
+        near(native_webs::heldSlack(19.7f,19.1f,.3f),.3f,1e-5f);
+        near(native_webs::heldSlack(28,19,.3f),.6f,1e-6f);
+        for(int first:{0,1})for(int elastic:{0,1,2,3})for(int trigger:{-1,0,1})for(bool draws:{false,true}){
+            auto c=physical();c.gravity=14.7f;c.twoHandPull=true;c.maxSpeed=40;
+            const int second=1-first;
+            TestWorld w;w.anchor={0,60,0};Swing s(c);s.allowBetterClimbing(true);s.elasticWeb(elastic);
+            Input in;
+            in.hands[first]=aimed().hands[0];in.hands[first].trigger=0;
+            in.hands[second]={in.hands[first].aim,{0,.3f,0},true,0,0};
+            Body body{{0,0,0},{},false};
+            auto intent=s.predictNativeStep(1.f/90,in,w,body);
+            const auto step=[&]{
+                body={intent.target,intent.velocity,false};intent=s.predictNativeStep(1.f/90,in,w,body);
+                check(intent.valid,"two hands on a web: prediction failed");
+            };
+            for(int i=0;i<200;++i)step();
+            const float hung=intent.target.y;
+            in.hands[second].grip=1;
+            const auto loose=[&]{
+                check(s.shared()&&s.bears(second)&&!s.bears(first),"the hand that took the web does not bear");
+                const float apart=std::abs(in.hands[0].gripRelativeToHead.y-in.hands[1].gripRelativeToHead.y);
+                check(s.webs()[first].length>=s.webs()[second].length+apart-1e-3f,"the web below it is not loose");
+            };
+            step();loose();
+            if(trigger<0&&!draws){
+                // Taking hold of it changes nothing for the body, nor does letting go of it.
+                for(int i=0;i<90;++i){step();loose();near(intent.target.y,hung,.05f);}
+                in.hands[second].grip=0;
+                for(int i=0;i<90;++i){step();near(intent.target.y,hung,.05f);}
+                check(s.webs()[first].attached&&s.bears(first),"the first hand lost its web");
+                continue;
+            }
+            if(trigger>=0)in.hands[trigger].trigger=1;
+            for(int i=0;i<30;++i){
+                if(draws)in.hands[second].gripRelativeToHead.y-=.02f; // past the first hand
+                step();loose();
+            }
+            check(intent.target.y>hung+.3f,"neither the trigger nor the pull lifted the body");
+        }
     });
     test("one web in both hands: the bearing hand lets go and the other has the web where it is", [physical] {
         // Hanging, with weight. The right hand holds the web 0.3 m above the left, which shot it.
@@ -9789,14 +9929,14 @@ int main() {
         };
         const auto [low,lowLeapt]=leap(.15f,{},standing);
         check(lowLeapt,"no leap");
-        near(low.velocity.y,9.9f,.01f);near(std::hypot(low.velocity.x,low.velocity.z),0);
+        near(low.velocity.y,9.9f*1.41421356f,.01f);near(std::hypot(low.velocity.x,low.velocity.z),0);
         const auto [high,highLeapt]=leap(1,{},standing);
         check(highLeapt,"no full leap");
-        near(high.velocity.y,15,.01f);
+        near(high.velocity.y,15*1.41421356f,.01f);
         check(high.target.y>.2f,"the leap did not ask the body up");
         const auto [far,farLeapt]=leap(1,{0,0,-1},standing);
         check(farLeapt,"no leap forward");
-        near(far.velocity.z,-12,.01f);near(far.velocity.y,15,.01f);
+        near(far.velocity.z,-12,.01f);near(far.velocity.y,15*1.41421356f,.01f);
         check(!leap(1,{},{{0,5,0},{},false}).second,"a leap in the air");
         // It counts once, however long it is held out; another needs it let go first.
         Swing s(inert());Input in;in.leap=.5f;
@@ -9877,7 +10017,7 @@ int main() {
             return sw.predictNativeStep(1.f / 60, in, w, running).velocity;
         };
         near(leap(false).z, -12, .01f);
-        near(leap(false).y, 15, .01f);
+        near(leap(false).y, 15 * 1.41421356f, .01f);
         near(leap(true).z, -(9 + 12 * .6f) * 1.3f, .01f);
         Swing sw(inert());
         check(!sw.momentumLeapEnabled(), "momentum leap on by default");
@@ -10084,7 +10224,7 @@ int main() {
         Input jump = in;
         jump.jump = true;
         const auto out = sw.predictNativeStep(1.f / 90, jump, w, {{0, 1, -.5f}, run, true});
-        check(!sw.groundRunning() && sw.runJumping() && out.valid && out.velocity.y > 5,
+        check(!sw.groundRunning() && sw.runJumping() && out.valid && out.velocity.y > 5 && out.velocity.y < 9.1f,
               "A did not jump at once on the press's own step");
         check(std::hypot(out.velocity.x, out.velocity.z) > .9f * std::hypot(run.x, run.z),
               "the run's speed not kept");
@@ -13798,6 +13938,33 @@ int main() {
             odd.update(std::numeric_limits<float>::quiet_NaN(),true,true,false);
         check(odd.handing(),"a frame length of no number ended it early");
         check(!hold(odd,WallHandover::window,true,true,false),"the walls never came back");
+    });
+    test("grip strength: an Index grip shoots at a lighter squeeze, other controllers as before", [] {
+        for (const auto kind : {ControllerKind::none, ControllerKind::other, ControllerKind::touch,
+                                ControllerKind::index, ControllerKind::frame})
+            for (const float force : {0.f, .2f, .35f, .65f, 1.f}) {
+                check(gripSqueeze(kind, force, defaultGripStrength) == force, "the default changed a grip");
+                if (kind != ControllerKind::index)
+                    check(gripSqueeze(kind, force, 40) == force, "another controller's grip changed");
+            }
+        const auto index = [](float force) { return gripSqueeze(ControllerKind::index, force, 40); };
+        check(index(1) == 1 && index(.9f) == 1 && index(0) == 0, "the scaled grip left 0 to 1");
+        check(!validGripStrength(19) && validGripStrength(20) && validGripStrength(65) && !validGripStrength(66),
+              "the grip strength's range");
+        // The swing's own limits: a web at .41 of the force, not at .39; held at .22, let go at .21.
+        TestWorld w; Swing s;
+        auto in = aimed(); in.hands[0].trigger = 0;
+        const Body body{{}, {}, false};
+        const auto squeeze = [&](float force) {
+            in.hands[0].grip = index(force);
+            check(s.predictNativeStep(1.f / 90, in, w, body).valid, "grip prediction failed");
+            return s.webs()[0].attached;
+        };
+        squeeze(0);
+        check(!squeeze(.39f), "a web at 39% force");
+        check(squeeze(.41f), "no web at 41% force");
+        check(squeeze(.22f), "the web let go at 22% force");
+        check(!squeeze(.21f), "the web held on at 21% force");
     });
     test("controller layouts: Touch and Index as they were, the Steam Frame's buttons each their own", [] {
         using Paths=std::vector<std::pair<ControllerInput,std::string>>;

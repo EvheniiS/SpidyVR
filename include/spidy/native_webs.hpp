@@ -49,6 +49,14 @@ struct Request {
     Hand hands[2]{};
     Held held{};
 };
+// How much slack the piece between the hands is drawn with, from the two
+// hands' ropes and how far apart the wrists are: always some, so that it
+// hangs loose, and no more than bows smoothly in the eight points it gets
+// (all that was wound in hung there, up to 9 m, as a sharp fold).
+inline float heldSlack(float lowerLength, float upperLength, float apart) {
+    const float slack = lowerLength - upperLength - apart;
+    return std::isfinite(slack) ? std::clamp(slack, .12f, .6f) : .12f;
+}
 // The points the game's rope takes from the lower hand's wrist `from` to the
 // upper hand's `to` (both included), `count` of them, `slack` metres longer
 // than the straight line and bowing off it as a rope does: as far as a

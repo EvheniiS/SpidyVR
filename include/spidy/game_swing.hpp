@@ -40,6 +40,8 @@ inline SwingConfig physicsConfig(const Config& c) {
     physics.physical = true;
     physics.taut = true;
     physics.groundClearance = 1.4f;
+    // The fork's web pull, while BETTER CLIMBING is on (SwingConfig::twoHandPull).
+    physics.twoHandPull = true;
     return physics;
 }
 // MoverStandard applies a velocity command during the physics step after the

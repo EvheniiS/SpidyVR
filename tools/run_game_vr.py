@@ -28,7 +28,7 @@ from probe_stereo import frame_snapshot, render_memory_snapshot, scene_pool_snap
 from probe_native_rays import snapshot as ray_snapshot
 from probe_game_swing import snapshot as swing_snapshot
 from probe_native_motion import snapshot as motion_snapshot
-from vr_launcher import (LauncherLock, alive, exit_status, bring_to_front, wait_for_game, enlarge_render_memory, elevated,
+from vr_launcher import (LauncherLock, alive, exit_status, bring_to_front, KeepFront, wait_for_game, enlarge_render_memory, elevated,
                          RENDER_MEMORY_HOOKS, NeedsAdministrator, NEEDS_ADMINISTRATOR_EXIT, CLOSE_GAME_EXIT,
                          close_game)
 import game_freeze
@@ -2291,6 +2291,9 @@ def main():
                    help="How far away the far buildings draw their full models (lit windows, the rooms behind them) "
                         "in percent of the game's own distance, 145 m (50-400; default 200, 150 before November 1). "
                         "More costs a little frame rate, video memory and room in the scene's slot pool")
+    p.add_argument('--grip-strength', type=int, default=65,
+                   help='How hard the grip of a Valve Index controller is squeezed to shoot a web, percent of its '
+                        'full force (20-65; default 65). Other controllers are not changed')
     p.add_argument('--no-eye-pacing', action='store_true',
                    help='The game draws eye pairs as fast as it can, as builds before November 1 did; without it '
                         'it draws one pair a headset frame, each begun at the same point of the frame (no pairs '
@@ -2416,6 +2419,8 @@ def main():
         p.error('Use an upscale of %d..%d%%' % UPSCALES)
     if not 50 <= a.building_reach <= 400:
         p.error('Use a building reach of 50..400% of the game\'s distance')
+    if not 20 <= a.grip_strength <= 65:
+        p.error('Use a grip strength of 20..65%')
     if not MONITOR_RATES[0] <= a.monitor_rate <= MONITOR_RATES[1]:
         p.error('Use a monitor rate of %d..%d a second (0: every frame)' % MONITOR_RATES)
     if not 0 <= a.snap_turn <= 90 or not 0 <= a.smooth_turn <= 360 or not 0 <= a.haptics <= 100:
@@ -2600,7 +2605,7 @@ def session(a, startup):
                                            'SpidyGpuData', 'SpidyXrTimingData', 'SpidyAppearanceData',
                                            'SpidyStereoFrames', 'SpidyXrSnapshot', 'SpidyStereoData',
                                            'SpidyBodyData', 'SpidySlowMotionData', 'SpidyHudData',
-                                           'SpidySteamData', 'SpidyPromptData', 'SpidyDiagData', 'SpidyImpostorReach',
+                                           'SpidySteamData', 'SpidyPromptData', 'SpidyDiagData', 'SpidyImpostorReach', 'SpidyGripStrength',
                                            'SpidyHapticsData', 'SpidyStreamData', 'SpidyPaceData',
                                            'SpidyEyePacing', 'SpidyBlurData',
                                            'SpidyReprojectData', 'SpidyHudCapture', 'SpidyLineRopeData'))
@@ -2633,6 +2638,10 @@ def session(a, startup):
                                                  a.flip_speed, a.upscale, a.monitor_rate, a.screen_depth,
                                                  a.body_haptics)
         startup.stage = 'starting VR'
+        if call_remote(process, xr['SpidyGripStrength'], a.grip_strength):
+            print(f'WARNING: the grip strength {a.grip_strength}% was refused; it stays 65%.', flush=True)
+        elif a.grip_strength != 65:
+            print(f'Grip strength (Index controllers): a web at {a.grip_strength}% of the full force.', flush=True)
         code = call_with_payload(process, xr['SpidyXrStart'], config)
         if code:
             raise GameNeedsRestart(VR_RAN) if code == 1000 else RuntimeError(f'Game XR start: {code}')
@@ -2650,6 +2659,7 @@ def session(a, startup):
         cost = dict(cpu_start=time.process_time(), pass_count=0, pass_s=0.0, pass_most_s=0.0, call_count=0,
                     call_s=0.0, call_most_s=0.0)
         samples = deque(maxlen=12000)
+        keep_front = KeepFront(game.pid)
         ray_samples = deque(maxlen=12000)
         swing_samples = deque(maxlen=12000)
         # The web grab: a sample when a counter or a hand's grab changes, else once a second.
@@ -2794,7 +2804,7 @@ def session(a, startup):
                         ray_samples=list(ray_samples), appearance=appearance, streaming=streaming, pacing=paced,
                         flip_reprojection=reprojection, eye_jobs=eye_jobs,
                         render_memory=render_memory, scene_pool=scene_pool(), timing=timing, network=links,
-                        stream_stalls=stream_stalls(list(samples)),
+                        stream_stalls=stream_stalls(list(samples)), front_lost=list(keep_front.events),
                         free_commit_mb=dict(start=start_commit, lowest=lowest_commit),
                         eye_snapshots=list(eye_shots), eye_snapshot_folder=str(eye_folder) if eye_shots else None,
                         hud_capture=hud_capture, hud_captures=list(hud_shots), hud_coverage=list(hud_coverage),
@@ -3003,6 +3013,10 @@ def session(a, startup):
                     if sample['free_commit_mb'] is not None:
                         lowest_commit = min(lowest_commit or sample['free_commit_mb'], sample['free_commit_mb'])
                     samples.append(sample)
+                    # Another program's window in front pauses the game; the player cannot reach it from VR.
+                    moved = keep_front.update(sample['seconds'])
+                    if moved:
+                        print(moved, flush=True)
                     if pad_ignored(pad_watch, sample):
                         print(PAD_IGNORED, flush=True)
                     # Saved once, while it still hangs: the dump is what says where (game_freeze.py).

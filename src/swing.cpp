@@ -81,6 +81,9 @@ Swing::Swing(SwingConfig c) : config_(c) {
         throw std::invalid_argument("Invalid physical web");
     if ((c.groundClearance > 0 || c.arcadeClearance > 0) && !(c.groundTurn > 0))
         throw std::invalid_argument("Invalid ground clearance");
+    if (!(c.haulGain >= 0) || !(c.haulDeadzone >= 0) || !(c.haulLength >= 0) || !std::isfinite(c.haulGain) ||
+        !std::isfinite(c.haulDeadzone) || !std::isfinite(c.haulLength))
+        throw std::invalid_argument("Invalid web pull");
 }
 void Swing::allowPhysical(bool allowed) {
     config_.physical = allowed;
@@ -176,7 +179,20 @@ void Swing::webTravel(float range, int mode) {
 bool Swing::bears(int i) const {
     if (i < 0 || i > 1 || !webs_[i].ready())
         return false;
-    return !shared() || webs_[i].length <= webs_[1 - i].length + 1e-4f;
+    // Ropes that end at the body, not at a hand, are one for both.
+    return !shared() || !config_.physical || i == upper_;
+}
+void Swing::loosen() {
+    if (!config_.physical || !shared())
+        return;
+    const float apart = std::max(length(hands_[0].reach - hands_[1].reach), .02f);
+    auto& lower = webs_[1 - upper_];
+    lower.length = std::max(lower.length, webs_[upper_].length + apart);
+}
+float Swing::stretched(int i) const {
+    return elasticWeb_ && webs_[i].attached
+               ? std::max(0.f, length(hold(i) - body_.position) - webs_[i].length)
+               : 0.f;
 }
 void Swing::payOut(Vec3 position, float slack) {
     if (!config_.physical || !finite(position) || !(slack >= 0))
@@ -184,6 +200,7 @@ void Swing::payOut(Vec3 position, float slack) {
     for (int i = 0; i < 2; ++i)
         if (auto& w = webs_[i]; w.attached)
             w.length = std::max(w.length, length(hold(i) - position) + slack);
+    loosen();
 }
 bool Swing::wrap(int i, Vec3 before, const RayHit& first, const WorldQueries& world) {
     auto& w = webs_[i];
@@ -798,13 +815,15 @@ void Swing::release(int i, EventKind reason) {
     // as long or as short as that hand had moved since.
     if (const int o = 1 - i; shared() && !bears(o))
         webs_[o].length =
-            std::max(std::min(config_.minRope, webs_[o].length), length(hold(o) - body_.position));
+            std::max(std::min(config_.minRope, webs_[o].length),
+                     length(hold(o) - body_.position) - stretched(i));
     webs_[i] = {};
     hands_[i].zipUsed = false;
     hands_[i].ropeClimbing = false;
     hands_[i].reeling = false;
     hands_[i].pullDistance = hands_[i].pullTime = hands_[i].obstructed = hands_[i].winch = 0;
     hands_[i].slack = 0;
+    hands_[i].haul = hands_[i].hauled = 0;
     hands_[i].passing = false;
 }
 bool Swing::blocks(const RayHit& hit, Vec3 from, Vec3 anchor, bool bend) const {
@@ -1004,7 +1023,7 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
         ++jumpCancels_;
         if (!webbed && in.runJump && finite(across)) {
             runJumpVelocity_ =
-                limited(Vec3{across.x, 0, across.z}, speedLimit()) + Vec3{0, config_.leapUp, 0};
+                limited(Vec3{across.x, 0, across.z}, speedLimit()) + Vec3{0, config_.runJumpUp, 0};
             runJump_ = runJumpSeconds;
         }
         if (!webbed)
@@ -1093,17 +1112,25 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
         if (!w.attached && shoot && onOther && webs_[1 - i].attached) {
             // One web in both hands. This hand holds it where it is, as slack
             // there as the web is at the hand that had it; and a web zips
-            // once, whichever hand pulls.
+            // once, whichever hand pulls. An elastic web keeps its stretch:
+            // taken at the length it spans, it dropped its load, and past the
+            // hands' distance of stretch the first hand's rope was still the
+            // shorter: that hand went on bearing the body and the one that
+            // took hold got the loose part (29 of 49 holds, December 27).
             const int o = 1 - i;
+            const float stretch = stretched(o);
             const float slack = std::max(0.f, webs_[o].length - length(hold(o) - body_.position));
             w = webs_[o];
             w.taken = true;
             w.tension = 0;
-            w.length = std::max(std::min(config_.minRope, w.length), length(hold(i) - body_.position) + slack);
+            w.length = std::max(std::min(config_.minRope, w.length), length(hold(i) - body_.position) + slack - stretch);
+            upper_ = i;
+            loosen();
             s.triggerReleased = false;
             s.reeling = false;
             s.zipUsed = hands_[o].zipUsed;
             s.pullDistance = s.pullTime = s.obstructed = s.slack = 0;
+            s.haul = s.hauled = 0;
             events_.push_back({EventKind::Join, i, .5f});
             if (betterClimbing_)
                 s.ropeClimbing = hands_[o].ropeClimbing = true;
@@ -1146,6 +1173,23 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
                 events_.push_back({EventKind::Miss, i, .15f});
             }
         }
+        // The web pull: the hand that took hold of the other's web, drawn down it.
+        s.haul = 0;
+        if (betterClimbing_ && config_.twoHandPull && w.ready() && w.taken && shared() && bears(i) && s.sample && dt > 0 &&
+            dt <= .1f) {
+            const Vec3 up = normalized(w.anchor - body_.position);
+            const Vec3 travel = trackingTurn(in).rotate(h.gripRelativeToHead - s.previous);
+            const float down = -dot(travel, up) / dt;
+            if (down < 0) {
+                s.hauled = 0; // back up the web: the next pull
+            } else if (down > config_.haulDeadzone && down <= config_.maxHandSpeed &&
+                       s.hauled < config_.haulLength) {
+                s.haul = std::min((down - config_.haulDeadzone) * config_.haulGain, config_.reelSpeed);
+                s.hauled += s.haul * dt;
+                if (body_.grounded && up.y > .15f)
+                    climbTakeoff_ = true;
+            }
+        }
         if (w.ready()) {
             if (h.trigger < .35f)
                 s.triggerReleased = true;
@@ -1167,7 +1211,8 @@ void Swing::inputs(float dt, const Input& in, const WorldQueries& world) {
                 const float pull = -dot(travel, normalized(w.anchor - body_.position));
                 if (body_.grounded && pull > .002f && normalized(w.anchor - body_.position).y > .15f)
                     climbTakeoff_ = true;
-                if (pull > 0 && pull <= config_.maxHandSpeed * dt)
+                // A web pull that winds in more takes the stroke's place; both would add up.
+                if (pull > 0 && pull <= config_.maxHandSpeed * dt && s.haul * dt < pull)
                     w.length = std::max(std::min(config_.minRope, w.length),
                                         w.length - std::min(pull, 3.f * dt));
             }
@@ -1685,11 +1730,21 @@ void Swing::step(float dt, const Input& in, const WorldQueries& world, const Wor
     for (int i = 0; i < 2; ++i)
         if (webs_[i].ready() && !webs_[i].catching && hands_[i].reeling)
             rates[i] = config_.reelSpeed;
+    // One web in both hands: either trigger winds it in, as the hand that
+    // bears the body has it, the loose part staying as it is; the web pull
+    // comes on top.
+    if (config_.physical && shared()) {
+        const float reel = std::max(rates[0], rates[1]);
+        rates[0] = rates[1] = reel;
+        if (!webs_[upper_].catching)
+            rates[upper_] += std::max(hands_[0].haul, hands_[1].haul);
+    }
     const auto lengths = reeled(rates, dt);
     for (int i = 0; i < 2; ++i) {
         hands_[i].winch = (webs_[i].length - lengths[i]) / dt;
         webs_[i].length = lengths[i];
     }
+    loosen();
     const bool bearing[2] = {bears(0), bears(1)};
     // Taut, in the air: no web slacker than its hand made it. After the
     // winch, and with the hand's own pull in this step, or the rope's own
@@ -1707,6 +1762,7 @@ void Swing::step(float dt, const Input& in, const WorldQueries& world, const Wor
             const float slackest = span + hands_[i].slack + pulled;
             w.length = std::min(w.length, std::max(std::min(config_.minRope, w.length), slackest));
         }
+    loosen();
     // What each rope holds the body to: its anchor, or with physical webs
     // the point that keeps the hand on it.
     const Rope ropes[2] = {{hold(0), webs_[0].length}, {hold(1), webs_[1].length}};
@@ -1805,6 +1861,7 @@ void Swing::settleStep(float predictedSeconds, float actualSeconds) {
     for (int i = 0; i < 2; ++i)
         if (webs_[i].attached)
             webs_[i].length = lengths[i];
+    loosen();
 }
 MotionIntent Swing::predictNativeStep(float seconds, const Input& input, const WorldQueries& world,
                                       Body actual) {

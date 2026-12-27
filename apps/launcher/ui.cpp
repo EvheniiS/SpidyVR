@@ -168,6 +168,8 @@ void tip(const char* text) {
 
 // The steps the game's Settings offer too (SPIDY VR, vr_settings.hpp).
 constexpr const char* kSnapTurns[] = {"Off", "15\xC2\xB0", "30\xC2\xB0", "45\xC2\xB0", "60\xC2\xB0", "90\xC2\xB0"};
+constexpr const char* kGripStrengths[] = {"20%", "25%", "30%", "35%", "40%", "45%", "50%", "55%", "60%", "65% (normal)"};
+constexpr int kGripValues[] = {20, 25, 30, 35, 40, 45, 50, 55, 60, 65};
 constexpr int kSnapValues[] = {0, 15, 30, 45, 60, 90};
 constexpr const char* kSmoothTurns[] = {"Off",          "60\xC2\xB0/s",  "90\xC2\xB0/s",
                                         "120\xC2\xB0/s", "180\xC2\xB0/s", "240\xC2\xB0/s"};
@@ -1923,6 +1925,13 @@ void App::options(ImVec2 origin, ImVec2 size) {
                    stepCombo("##webButton", kWebButtons, buttons, 2, &trigger);
                    o.triggerWebs = trigger != 0;
                });
+        settingOption(Item::none, "Grip strength (Index)",
+                      "How hard you squeeze an Index controller's grip to shoot a web. Lower is lighter; if webs fire by "
+                      "accident, raise it. Other controllers are not changed.",
+                      S(150), [&] {
+                          stepCombo("##gripStrength", kGripStrengths, kGripValues,
+                                    static_cast<int>(std::size(kGripValues)), &o.gripStrength);
+                      });
         settingOption(Item::aimMarkers, "Aim markers", "Show where each hand's web would land.", S(42),
                [&] { changed |= toggle("##aim", &o.aimMarkers); });
         settingOption(Item::airWebs, "Webs hold in open air",
@@ -2011,7 +2020,9 @@ void App::options(ImVec2 origin, ImVec2 size) {
                S(150), [&] { tabCombo("##slingshotspeed", Item::slingshotSpeed); });
     });
     group(2, 1, "Hand gestures", [&] {
-        settingOption(Item::betterClimbing, "Better climbing", "Take one web in both hands, then pull hand over hand to keep climbing it.",
+        settingOption(Item::betterClimbing, "Better climbing + web pull",
+               "Take your web with the other hand too and pull it down: it hauls you up the web, faster the faster "
+               "you pull. Slow pulls climb hand over hand.",
                S(42), [&] { tabToggle("##betterclimbing", Item::betterClimbing); });
         settingOption(Item::singleHandYankStrength, "Single hand yank strength",
                "How much speed a fast one-hand web yank adds. 100% as before; two-hand zips are unchanged.",

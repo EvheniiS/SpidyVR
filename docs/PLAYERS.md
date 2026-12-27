@@ -163,6 +163,8 @@ trigger instead, set WEB BUTTON to TRIGGER (Settings > VR WEBS, or "Web
 button" in the launcher's options): the trigger then shoots and holds a
 web, and the grip reels in and shoots web balls. Fists, the T-pose
 calibration and the game's menus keep the buttons as they are.
+Valve Index controllers: if you must squeeze too hard to shoot a web,
+lower "Grip strength (Index)" in the launcher's options (this fork).
 
 Swinging
   Aiming ................ webs leave the web shooter on your wrist and go
@@ -404,7 +406,7 @@ Moving
                          On the ground the jump is made as you let A go
   Hold A ............... a charged leap: hold A on the ground (your hands
                          buzz as it builds, for most of a second) and let
-                         go. You leap 4 to 11 m high by how long you held,
+                         go. You leap 8 to 23 m high by how long you held,
                          and forward too with the left stick tilted. It is
                          Spidy's own: the game's Charge Jump is a skill a
                          save may not have
@@ -869,7 +871,11 @@ VR settings
                    BETTER CLIMBING (off until you switch it on): take a
                    web in both hands and pull hand over hand to climb
                    it, an open-air web too; standing, a pull down it
-                   takes you off the ground, no jump needed. SINGLE HAND
+                   takes you off the ground, no jump needed. In this
+                   fork a quick pull of the hand that took hold hauls you
+                   up the web as the reel does, faster the faster you
+                   pull, 1.5 m of web at most a pull; with the trigger
+                   held it adds to the reel. SINGLE HAND
                    YANK STRENGTH (100% unless you pick another): how much
                    speed a fast one-hand web yank adds, from 50 to 300%
                    of what it adds now; two-hand zips are unchanged. TWO

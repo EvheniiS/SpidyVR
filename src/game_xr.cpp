@@ -3855,10 +3855,9 @@ DWORD WINAPI run(void*) {
                                     const Vec3 wrist = webShooter(motion.grips[lower], lower).position;
                                     webs.held.rope = static_cast<uint32_t>(slot) + 1;
                                     webs.held.wrist = wrist;
-                                    webs.held.slack =
-                                        std::max(swingState.webs[lower].length - swingState.webs[upper].length -
-                                                     length(webs.hands[slot].wrist - wrist),
-                                                 0.f);
+                                    webs.held.slack = native_webs::heldSlack(
+                                        swingState.webs[lower].length, swingState.webs[upper].length,
+                                        length(webs.hands[slot].wrist - wrist));
                                 }
                             }
                             native_webs::submit(webs, 200, bent);
@@ -5959,10 +5958,9 @@ DWORD WINAPI run(void*) {
                                 other.position += travel;
                                 line.start = start;
                                 line.end = webShooter(other, static_cast<unsigned>(upper)).position;
-                                line.slack = std::max(
-                                    web.length - saved->webs[static_cast<size_t>(upper)].length -
-                                        length(line.end - line.start),
-                                    0.f);
+                                line.slack = native_webs::heldSlack(
+                                    web.length, saved->webs[static_cast<size_t>(upper)].length,
+                                    length(line.end - line.start));
                                 line.extended = 1;
                                 line.splat = false;
                             };
@@ -6525,6 +6523,16 @@ DWORD WINAPI run(void*) {
     return error;
 }
 } // namespace
+// How hard an Index grip is squeezed to shoot a web (gripSqueeze): percent,
+// 20-65. Set before SpidyXrStart; a call of its own, so that XrConfig stays
+// upstream's.
+extern "C" __declspec(dllexport) DWORD WINAPI SpidyGripStrength(void* percent) {
+    const auto value = reinterpret_cast<uintptr_t>(percent);
+    if (value > defaultGripStrength || !validGripStrength(static_cast<int64_t>(value)))
+        return 4402;
+    XrRuntime::gripStrength = static_cast<uint32_t>(value);
+    return 0;
+}
 extern "C" __declspec(dllexport) DWORD WINAPI SpidyXrStart(void* input) {
     std::lock_guard life(lifecycle);
     if (worker)
