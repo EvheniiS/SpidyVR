@@ -1403,6 +1403,42 @@ class ProtocolTests(unittest.TestCase):
         self.assertFalse(any(pad_ignored(watch, sample(t, 0, '0x0')) for t in range(12)))
         self.assertFalse(any(pad_ignored(watch, sample(t, 0, '0x1000', 'immersive')) for t in range(12)))
 
+    def test_the_game_comes_back_in_front_unless_the_player_left_it(self):
+        from vr_launcher import KeepFront
+        def run(looks, brings, step=.1):
+            brought, lines = [], []
+            keep = KeepFront(1, look=lambda: looks[min(int(round(now/step)), len(looks)-1)],
+                             bring=lambda: brought.append(now) or brings, name=lambda pid: f'app{pid}.exe')
+            for i in range(len(looks)):
+                now = i*step
+                line = keep.update(now)
+                if line:
+                    lines.append(line)
+            return keep, brought, lines
+        front, idle = (1, 60.0), (7, 60.0)
+        # A program's window comes up while nobody touches keyboard or mouse: back, and said once.
+        keep, brought, lines = run([front]*5+[idle]*5+[front]*5, True)
+        self.assertEqual((len(brought), len(lines)), (1, 1))
+        self.assertIn('app7.exe', lines[0])
+        self.assertEqual([(e['to'], e['player'], e['back']) for e in keep.events], [('app7.exe', False, True)])
+        # Alt+Tab or a click: the player's window stays, also after the hands leave the keyboard.
+        keep, brought, lines = run([front]*5+[(7, .1)]*3+[idle]*60, True)
+        self.assertEqual((brought, lines, keep.events[0]['player']), ([], [], True))
+        # A moment without any window in front, a game never in front yet: nothing to do.
+        self.assertEqual(run([front]*5+[(0, 60.0)]*2+[front]*5, True)[1], [])
+        self.assertEqual(run([idle]*50, True)[1], [])
+        # A program that keeps the place gets it after five tries, with one warning.
+        keep, brought, lines = run([front]*5+[idle]*100, False)
+        self.assertEqual((len(brought), len(lines)), (5, 1))
+        self.assertTrue(lines[0].startswith('WARNING'))
+        # One that takes it back each time as well: no endless fight.
+        keep, brought, lines = run([front]*5+([idle]*5+[front]*5)*12, True)
+        self.assertEqual(len(brought), 5)
+        self.assertTrue(lines[-1].startswith('WARNING') and len(lines) == 6)
+        # The Alt tap that brings the game back is no key of the player's: the next theft is still one.
+        keep, brought, lines = run([front]*5+[idle]*5+[front]*5+[(7, .7)]*5+[front]*5, True)
+        self.assertEqual(len(brought), 2)
+
     def test_a_session_that_ends_before_vr_writes_why_with_the_game_log(self):
         import json
         from run_game_vr import Startup

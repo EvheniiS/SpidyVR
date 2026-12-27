@@ -10,8 +10,9 @@ import os
 import pathlib
 import subprocess
 import time
+from collections import deque
 from bridge_game import GameNeedsRestart, prepare as load_module
-from capture_game_state import Game, LIVE_VTABLES, find_game, open_process, close, process_ids
+from capture_game_state import Game, LIVE_VTABLES, find_game, open_process, close, process_ids, query_path
 from observe_game import call_remote
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
@@ -56,11 +57,14 @@ _open_token.restype,_open_token.argtypes=w.BOOL,(w.HANDLE,w.DWORD,c.POINTER(w.HA
 _token_information=_advapi32.GetTokenInformation
 _token_information.restype,_token_information.argtypes=w.BOOL,(w.HANDLE,c.c_int,c.c_void_p,w.DWORD,c.POINTER(w.DWORD))
 _user32=c.WinDLL('user32',use_last_error=True)
+class _LastInput(c.Structure):
+    _fields_=[('size',w.UINT),('tick',w.DWORD)]
 for _function,_result,_arguments in (
         (_user32.GetForegroundWindow,w.HWND,()),(_user32.SetForegroundWindow,w.BOOL,(w.HWND,)),
         (_user32.ShowWindow,w.BOOL,(w.HWND,c.c_int)),(_user32.IsIconic,w.BOOL,(w.HWND,)),
         (_user32.IsWindowVisible,w.BOOL,(w.HWND,)),(_user32.GetWindowTextLengthW,c.c_int,(w.HWND,)),
         (_user32.GetWindowThreadProcessId,w.DWORD,(w.HWND,c.POINTER(w.DWORD))),
+        (_user32.GetLastInputInfo,w.BOOL,(c.POINTER(_LastInput),)),(_kernel32.GetTickCount,w.DWORD,()),
         (_user32.PostMessageW,w.BOOL,(w.HWND,w.UINT,w.WPARAM,w.LPARAM))):
     _function.restype,_function.argtypes=_result,_arguments
 WM_CLOSE=0x0010
@@ -183,6 +187,83 @@ def bring_to_front(pid,wait=.5):
     _user32.SetForegroundWindow(hwnd)
     time.sleep(wait)
     return _user32.GetForegroundWindow()==hwnd
+
+
+def front_window():
+    """The process whose window is in front (0: none, as while Windows changes it), and the seconds since the
+    last key or mouse input."""
+    pid=w.DWORD()
+    hwnd=_user32.GetForegroundWindow()
+    if hwnd: _user32.GetWindowThreadProcessId(hwnd,c.byref(pid))
+    last=_LastInput(c.sizeof(_LastInput))
+    idle=0.0
+    if _user32.GetLastInputInfo(c.byref(last)): idle=((_kernel32.GetTickCount()-last.tick)&0xffffffff)/1000
+    return pid.value,idle
+
+
+def process_name(pid):
+    process=open_process(0x1000,False,pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not process: return f'process {pid}'
+    try:
+        path=c.create_unicode_buffer(1024)
+        size=w.DWORD(len(path))
+        return pathlib.PureWindowsPath(path.value).name if query_path(process,0,path,c.byref(size)) else f'process {pid}'
+    finally: close(process)
+
+
+class KeepFront:
+    """Puts the game back in front when another program takes that place during VR.
+
+    The game pauses behind another window, and a player in the headset had to take it off for Alt+Tab. A window
+    the player went to stays: one that came within `hands_on` seconds of a key or the mouse. A program that
+    takes the place again and again gets it after `tries` in a row.
+    """
+    def __init__(self,pid,look=front_window,bring=None,name=process_name,hands_on=2.0,settle=.3,every=1.0,tries=5):
+        self.pid,self.look,self.name=pid,look,name
+        self.bring=bring or (lambda: bring_to_front(pid,.05))
+        self.hands_on,self.settle,self.every,self.tries=hands_on,settle,every,tries
+        self.was_front=False
+        self.lost=None       # when, by whom and whether the player did it, while the game is behind
+        self.since=0.0       # in front since
+        self.tapped=-1e9     # when bring() last tapped Alt, which is no key of the player's
+        self.count=0         # tries since the game last stayed in front
+        self.warned=False
+        self.events=deque(maxlen=100)
+
+    def update(self,now):
+        """A line to print, or None. Call it several times a second."""
+        front,idle=self.look()
+        if front==self.pid:
+            if not self.was_front: self.since=now
+            self.was_front,self.lost=True,None
+            if now-self.since>=10: self.count,self.warned=0,False
+            return None
+        if not self.was_front: return None  # it has not been in front yet, or the player left it
+        if self.lost is None:
+            self.lost=dict(at=now,next=now+self.settle,mine=idle<self.hands_on and now-idle>self.tapped+.5)
+            return None
+        if now<self.lost['next'] or not front: return None
+        event=self.lost.get('event')
+        if event is None:
+            event=self.lost['event']=dict(seconds=round(self.lost['at'],1),to=self.name(front),
+                                          player=self.lost['mine'],back=False)
+            self.events.append(event)
+        if self.lost['mine']:
+            self.was_front=False
+            return None
+        if self.count<self.tries:
+            self.lost['next']=now+self.every
+            self.count+=1
+            self.tapped=now
+            if not self.bring(): return None
+            event['back']=True
+            self.since,self.lost=now,None
+            return f"{event['to']} took the game's place in front, which pauses it: the game is in front again."
+        self.was_front=False
+        if self.warned: return None
+        self.warned=True
+        return (f"WARNING: {event['to']} keeps taking the game's place in front, which pauses it. Close that program "
+                'or its window, then click the game window.')
 
 
 class LauncherLock:

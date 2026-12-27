@@ -28,7 +28,7 @@ from probe_stereo import frame_snapshot, render_memory_snapshot, scene_pool_snap
 from probe_native_rays import snapshot as ray_snapshot
 from probe_game_swing import snapshot as swing_snapshot
 from probe_native_motion import snapshot as motion_snapshot
-from vr_launcher import (LauncherLock, alive, exit_status, bring_to_front, wait_for_game, enlarge_render_memory, elevated,
+from vr_launcher import (LauncherLock, alive, exit_status, bring_to_front, KeepFront, wait_for_game, enlarge_render_memory, elevated,
                          RENDER_MEMORY_HOOKS, NeedsAdministrator, NEEDS_ADMINISTRATOR_EXIT, CLOSE_GAME_EXIT,
                          close_game)
 import game_freeze
@@ -2659,6 +2659,7 @@ def session(a, startup):
         cost = dict(cpu_start=time.process_time(), pass_count=0, pass_s=0.0, pass_most_s=0.0, call_count=0,
                     call_s=0.0, call_most_s=0.0)
         samples = deque(maxlen=12000)
+        keep_front = KeepFront(game.pid)
         ray_samples = deque(maxlen=12000)
         swing_samples = deque(maxlen=12000)
         # The web grab: a sample when a counter or a hand's grab changes, else once a second.
@@ -2803,7 +2804,7 @@ def session(a, startup):
                         ray_samples=list(ray_samples), appearance=appearance, streaming=streaming, pacing=paced,
                         flip_reprojection=reprojection, eye_jobs=eye_jobs,
                         render_memory=render_memory, scene_pool=scene_pool(), timing=timing, network=links,
-                        stream_stalls=stream_stalls(list(samples)),
+                        stream_stalls=stream_stalls(list(samples)), front_lost=list(keep_front.events),
                         free_commit_mb=dict(start=start_commit, lowest=lowest_commit),
                         eye_snapshots=list(eye_shots), eye_snapshot_folder=str(eye_folder) if eye_shots else None,
                         hud_capture=hud_capture, hud_captures=list(hud_shots), hud_coverage=list(hud_coverage),
@@ -3012,6 +3013,10 @@ def session(a, startup):
                     if sample['free_commit_mb'] is not None:
                         lowest_commit = min(lowest_commit or sample['free_commit_mb'], sample['free_commit_mb'])
                     samples.append(sample)
+                    # Another program's window in front pauses the game; the player cannot reach it from VR.
+                    moved = keep_front.update(sample['seconds'])
+                    if moved:
+                        print(moved, flush=True)
                     if pad_ignored(pad_watch, sample):
                         print(PAD_IGNORED, flush=True)
                     # Saved once, while it still hangs: the dump is what says where (game_freeze.py).
