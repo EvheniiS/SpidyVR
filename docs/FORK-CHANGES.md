@@ -11,8 +11,8 @@ exactly upstream's. Newest first.
 
 | Change | Default | Tried in the headset |
 |---|---|---|
-| Grip strength for Index controllers (launcher) | 65%, as upstream | not tested |
-| Web pull: the hand that takes your web hauls you up it | with BETTER CLIMBING | not on 0.8.8 (on 0.4.1: "really liked") |
+| Grip strength for Index controllers (launcher) | 65%, as upstream | yes, 40%: "much better" |
+| Web pull: the hand that takes your web hauls you up it | with BETTER CLIMBING | yes: subtle alone, liked with the trigger |
 | Charged leap twice as high | always on | not on 0.8.8 |
 
 **Grip strength (Index).** On Valve Index controllers the grip is a force
