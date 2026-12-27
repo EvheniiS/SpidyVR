@@ -1708,11 +1708,14 @@ void Swing::step(float dt, const Input& in, const WorldQueries& world, const Wor
     for (int i = 0; i < 2; ++i)
         if (webs_[i].ready() && !webs_[i].catching && hands_[i].reeling)
             rates[i] = config_.reelSpeed;
-    // The web pull winds in the web as the hand that bears the body has it.
-    if (shared())
+    // The web pull winds in the web as the hand that bears the body has it,
+    // on top of the reel, whichever hand's trigger winds that.
+    if (const float haul = std::max(hands_[0].haul, hands_[1].haul); haul > 0 && shared()) {
+        const float reel = std::max(rates[0], rates[1]);
         for (int i = 0; i < 2; ++i)
             if (bears(i) && !webs_[i].catching)
-                rates[i] = std::max({rates[i], hands_[0].haul, hands_[1].haul});
+                rates[i] = reel + haul;
+    }
     const auto lengths = reeled(rates, dt);
     for (int i = 0; i < 2; ++i) {
         hands_[i].winch = (webs_[i].length - lengths[i]) / dt;

@@ -2533,6 +2533,41 @@ int main() {
             const auto now = run(true, true, 1, 15, .025f, false, elastic, 14.7f);
             check(now.risen > was.risen + .2f, "the pull lifts no higher on this web");
         }
+        // With the trigger, the pull comes on top of the reel, whichever hand's trigger it is.
+        const auto reeled = [&](bool pull, int trigger, bool draws, int elastic) {
+            auto c = physical(); c.twoHandPull = pull; c.reelSpeed = 16; c.gravity = 14.7f; c.maxSpeed = 40;
+            TestWorld w; w.anchor = {0, 40, 0};
+            Swing s(c); s.allowBetterClimbing(true); s.elasticWeb(elastic);
+            auto in = aimed(); in.hands[0].trigger = 0;
+            in.hands[1] = {in.hands[0].aim, {0, .3f, 0}, true, 0, 0};
+            Body body{{}, {}, false};
+            auto intent = s.predictNativeStep(1.f / 90, in, w, body);
+            const auto step = [&] {
+                body = {intent.target, intent.velocity, false};
+                intent = s.predictNativeStep(1.f / 90, in, w, body);
+                check(intent.valid, "web pull with the reel failed");
+            };
+            for (int i = 0; i < 90; ++i) step();
+            in.hands[1].grip = 1;
+            for (int i = 0; i < 3; ++i) step();
+            const float start = body.position.y;
+            in.hands[trigger].trigger = 1;
+            for (int i = 0; i < 18; ++i) {
+                if (draws) in.hands[1].gripRelativeToHead.y -= .025f;
+                step();
+            }
+            in.hands[0].grip = in.hands[1].grip = 0;
+            float top = start;
+            for (int i = 0; i < 250; ++i) { step(); top = std::max(top, intent.target.y); }
+            return top - start;
+        };
+        for (int elastic : {0, 3})
+            for (int trigger : {0, 1}) {
+                const float reel = reeled(true, trigger, false, elastic), both = reeled(true, trigger, true, elastic);
+                if (std::getenv("SPIDY_WEB_PULL")) std::printf("elastic %d trigger %d: reel %.2f m, with the pull %.2f m\n", elastic, trigger, reel, both);
+                near(reel, reeled(false, trigger, false, elastic), .001f);
+                check(both > reel + 2, "the pull added nothing to the reel");
+            }
         auto bad = physical(); bad.haulGain = -1;
         try { Swing wrong(bad); check(false, "a negative pull gain accepted"); } catch (const std::invalid_argument&) {}
     });

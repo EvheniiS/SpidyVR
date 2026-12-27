@@ -874,7 +874,8 @@ VR settings
                    takes you off the ground, no jump needed. In this
                    fork a quick pull of the hand that took hold hauls you
                    up the web as the reel does, faster the faster you
-                   pull, 1.5 m of web at most a pull. SINGLE HAND
+                   pull, 1.5 m of web at most a pull; with the trigger
+                   held it adds to the reel. SINGLE HAND
                    YANK STRENGTH (100% unless you pick another): how much
                    speed a fast one-hand web yank adds, from 50 to 300%
                    of what it adds now; two-hand zips are unchanged. TWO
